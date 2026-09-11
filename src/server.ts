@@ -1,26 +1,28 @@
-import Fastify from 'fastify';
-import cors from '@fastify/cors';
-import { prisma } from './lib/prisma.js';
-import { restaurantRoutes } from './modules/restaurants/restaurant.routes.js';
-import { menuRoutes } from './modules/menu/menu.routes.js';
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import { prisma } from "./lib/prisma.js";
+import { restaurantRoutes } from "./modules/restaurants/restaurant.routes.js";
+import { menuRoutes } from "./modules/menu/menu.routes.js";
+import { orderRoutes } from "./modules/orders/orders.routes.js";
 
 const fastify = Fastify({ logger: true });
 
 await fastify.register(cors, { origin: true });
 
 // Healthcheck
-fastify.get('/health', async () => {
-  return { status: 'ok', timestamp: new Date().toISOString() };
+fastify.get("/health", async () => {
+  return { status: "ok", timestamp: new Date().toISOString() };
 });
 
 // Registar Módulos
-await fastify.register(restaurantRoutes, { prefix: '/api' });
-await fastify.register(menuRoutes, { prefix: '/api' });
+await fastify.register(restaurantRoutes, { prefix: "/api" });
+await fastify.register(menuRoutes, { prefix: "/api" });
+await fastify.register(orderRoutes, { prefix: "/api" });
 
 const start = async () => {
   try {
     const port = Number(process.env.PORT) || 3333;
-    await fastify.listen({ port, host: '0.0.0.0' });
+    await fastify.listen({ port, host: "0.0.0.0" });
     console.log(`🚀 Servidor a correr em http://localhost:${port}`);
   } catch (err) {
     fastify.log.error(err);
