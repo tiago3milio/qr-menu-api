@@ -1,16 +1,30 @@
-import { OrdersRepository, PreparedOrderItem } from './orders.repository.js';
-import { CreateOrderInput } from './orders.schema.js';
-import { prisma } from '../../lib/prisma.js';
-import { OrderStatus } from '../../generated/prisma/client.js';
+import { OrdersRepository, PreparedOrderItem } from "./orders.repository.js";
+import { CreateOrderInput } from "./orders.schema.js";
+import { prisma } from "../../lib/prisma.js";
+import { OrderStatus } from "../../generated/prisma/client.js";
+import { socketManager } from "../../lib/websocket.js";
 
 export class OrdersService {
   constructor(private ordersRepository: OrdersRepository) {}
 
   async createOrder(data: CreateOrderInput) {
-    // 1. Extrair IDs dos produtos solicitados
+    // Validar se a mesa existe e pertence ao restaurante indicado
+    const table = await prisma.table.findFirst({
+      where: {
+        id: data.tableId,
+        restaurantId: data.restaurantId,
+        active: true,
+      },
+    });
+
+    if (!table) {
+      throw new Error("INVALID_TABLE");
+    }
+
+    // Extrair IDs dos produtos solicitados
     const menuItemIds = data.items.map((item) => item.menuItemId);
 
-    // 2. Buscar informações atuais dos itens no banco para aplicar o snapshot
+    // Buscar informações atuais dos itens no banco para aplicar o snapshot
     const dbMenuItems = await prisma.menuItem.findMany({
       where: {
         id: { in: menuItemIds },
@@ -20,7 +34,7 @@ export class OrdersService {
     });
 
     if (dbMenuItems.length !== menuItemIds.length) {
-      throw new Error('INVALID_MENU_ITEMS');
+      throw new Error("INVALID_MENU_ITEMS");
     }
 
     // Map para lookup rápido O(1)
@@ -44,8 +58,14 @@ export class OrdersService {
       });
     }
 
-    // 4. Criar o pedido na base de dados
-    return this.ordersRepository.createOrderWithItems(data, preparedItems, totalAmount);
+    const newOrder = await this.ordersRepository.createOrderWithItems(
+      data,
+      preparedItems,
+      totalAmount,
+    );
+
+    socketManager.notifyNewOrder(data.restaurantId, newOrder);
+    return newOrder;
   }
 
   async listRestaurantOrders(restaurantId: string, status?: OrderStatus) {
@@ -55,9 +75,17 @@ export class OrdersService {
   async updateStatus(orderId: string, status: OrderStatus) {
     const existingOrder = await this.ordersRepository.findOrderById(orderId);
     if (!existingOrder) {
-      throw new Error('ORDER_NOT_FOUND');
+      throw new Error("ORDER_NOT_FOUND");
     }
 
-    return this.ordersRepository.updateOrderStatus(orderId, status);
+    const updatedOrder = await this.ordersRepository.updateOrderStatus(
+      orderId,
+      status,
+    );
+
+    // EMITIR EVENTO WEBSOCKET DE MUDANÇA DE ESTADO
+    socketManager.notifyStatusUpdate(existingOrder.restaurantId, updatedOrder);
+
+    return updatedOrder;
   }
 }

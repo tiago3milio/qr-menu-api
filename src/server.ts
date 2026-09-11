@@ -1,5 +1,6 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import websocket from "@fastify/websocket";
 import { prisma } from "./lib/prisma.js";
 import { restaurantRoutes } from "./modules/restaurants/restaurant.routes.js";
 import { menuRoutes } from "./modules/menu/menu.routes.js";
@@ -8,6 +9,7 @@ import { orderRoutes } from "./modules/orders/orders.routes.js";
 const fastify = Fastify({ logger: true });
 
 await fastify.register(cors, { origin: true });
+await fastify.register(websocket);
 
 // Healthcheck
 fastify.get("/health", async () => {
