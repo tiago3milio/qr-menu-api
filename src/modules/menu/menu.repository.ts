@@ -18,6 +18,23 @@ export class MenuRepository {
     });
   }
 
+  async findMenuItemByName(
+    restaurantId: string,
+    categoryId: string,
+    name: string,
+  ) {
+    return prisma.menuItem.findFirst({
+      where: {
+        restaurantId,
+        categoryId,
+        name: {
+          equals: name,
+          mode: "insensitive",
+        },
+      },
+    });
+  }
+
   async findCategoryByNameAndRestaurant(restaurantId: string, name: string) {
     return prisma.menuCategory.findFirst({
       where: {

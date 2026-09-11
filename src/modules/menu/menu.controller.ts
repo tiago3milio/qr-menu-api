@@ -42,6 +42,14 @@ export class MenuController {
           .status(400)
           .send({ error: "A categoria não pertence a este restaurante." });
       }
+      if (
+        error instanceof Error &&
+        error.message === "MENU_ITEM_ALREADY_EXISTS"
+      ) {
+        return reply.status(409).send({
+          error: "Já existe um item com este nome nesta categoria.",
+        });
+      }
       throw error;
     }
   }

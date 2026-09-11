@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client"
-  output = "../src/generated/prisma"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
@@ -41,63 +41,64 @@ model Restaurant {
 }
 
 model User {
-  id           String     @id @default(uuid())
-  restaurantId String     @map("restaurant_id")
+  id           String   @id @default(uuid())
+  restaurantId String   @map("restaurant_id")
   name         String
-  email        String     @unique
-  passwordHash String     @map("password_hash")
-  role         UserRole   @default(STAFF)
-  createdAt    DateTime   @default(now()) @map("created_at")
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(STAFF)
+  createdAt    DateTime @default(now()) @map("created_at")
 
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 
   @@map("users")
 }
 
 model Table {
-  id           String     @id @default(uuid())
-  restaurantId String     @map("restaurant_id")
+  id           String   @id @default(uuid())
+  restaurantId String   @map("restaurant_id")
   number       Int
-  qrToken      String     @unique @default(uuid()) @map("qr_token")
-  active       Boolean    @default(true)
-  createdAt    DateTime   @default(now()) @map("created_at")
+  qrToken      String   @unique @default(uuid()) @map("qr_token")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
 
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  orders       Order[]
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orders     Order[]
 
   @@unique([restaurantId, number])
   @@map("tables")
 }
 
 model MenuCategory {
-  id           String     @id @default(uuid())
-  restaurantId String     @map("restaurant_id")
+  id           String  @id @default(uuid())
+  restaurantId String  @map("restaurant_id")
   name         String
-  sortOrder    Int        @default(0) @map("sort_order")
-  active       Boolean    @default(true)
+  sortOrder    Int     @default(0) @map("sort_order")
+  active       Boolean @default(true)
 
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  items        MenuItem[]
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  items      MenuItem[]
 
   @@unique([restaurantId, name])
   @@map("menu_categories")
 }
 
 model MenuItem {
-  id           String       @id @default(uuid())
-  restaurantId String       @map("restaurant_id")
-  categoryId   String       @map("category_id")
+  id           String  @id @default(uuid())
+  restaurantId String  @map("restaurant_id")
+  categoryId   String  @map("category_id")
   name         String
   description  String?
-  price        Decimal      @db.Decimal(10, 2)
-  imageUrl     String?      @map("image_url")
-  active       Boolean      @default(true)
-  sortOrder    Int          @default(0) @map("sort_order")
+  price        Decimal @db.Decimal(10, 2)
+  imageUrl     String? @map("image_url")
+  active       Boolean @default(true)
+  sortOrder    Int     @default(0) @map("sort_order")
 
-  restaurant   Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  category     MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  orderItems   OrderItem[]
+  restaurant Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  category   MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
 
+  @@unique([restaurantId, categoryId, name])
   @@map("menu_items")
 }
 
@@ -111,24 +112,24 @@ model Order {
   createdAt    DateTime    @default(now()) @map("created_at")
   updatedAt    DateTime    @updatedAt @map("updated_at")
 
-  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  table        Table       @relation(fields: [tableId], references: [id])
-  items        OrderItem[]
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table      Table       @relation(fields: [tableId], references: [id])
+  items      OrderItem[]
 
   @@map("orders")
 }
 
 model OrderItem {
-  id         String   @id @default(uuid())
-  orderId    String   @map("order_id")
-  menuItemId String   @map("menu_item_id")
+  id         String  @id @default(uuid())
+  orderId    String  @map("order_id")
+  menuItemId String  @map("menu_item_id")
   name       String
-  unitPrice  Decimal  @map("unit_price") @db.Decimal(10, 2)
+  unitPrice  Decimal @map("unit_price") @db.Decimal(10, 2)
   quantity   Int
   notes      String?
 
-  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id])
 
   @@map("order_items")
 }

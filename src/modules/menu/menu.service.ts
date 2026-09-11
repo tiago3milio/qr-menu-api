@@ -32,6 +32,16 @@ export class MenuService {
       throw new Error("CATEGORY_RESTAURANT_MISMATCH");
     }
 
+    const existingItem = await this.menuRepository.findMenuItemByName(
+      data.restaurantId,
+      data.categoryId,
+      data.name,
+    );
+
+    if (existingItem) {
+      throw new Error("MENU_ITEM_ALREADY_EXISTS");
+    }
+    
     return this.menuRepository.createMenuItem(data);
   }
 
