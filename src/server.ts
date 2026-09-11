@@ -1,15 +1,20 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
+import authPlugin from "./plugins/auth.js"
 import { prisma } from "./lib/prisma.js";
 import { restaurantRoutes } from "./modules/restaurants/restaurant.routes.js";
 import { menuRoutes } from "./modules/menu/menu.routes.js";
 import { orderRoutes } from "./modules/orders/orders.routes.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
 
 const fastify = Fastify({ logger: true });
 
 await fastify.register(cors, { origin: true });
 await fastify.register(websocket);
+
+//Plugins customizados
+await fastify.register(authPlugin)
 
 // Healthcheck
 fastify.get("/health", async () => {
@@ -20,6 +25,7 @@ fastify.get("/health", async () => {
 await fastify.register(restaurantRoutes, { prefix: "/api" });
 await fastify.register(menuRoutes, { prefix: "/api" });
 await fastify.register(orderRoutes, { prefix: "/api" });
+await fastify.register(authRoutes, { prefix: "/api" });
 
 const start = async () => {
   try {

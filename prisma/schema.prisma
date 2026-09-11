@@ -8,10 +8,11 @@ datasource db {
 }
 
 enum UserRole {
-  OWNER
-  ADMIN
-  STAFF
-  KITCHEN
+  SUPER_ADMIN // Administrador Global da Plataforma SaaS
+  OWNER       // Dono da Franquia / Restaurante
+  ADMIN       // Gerente do Restaurante
+  STAFF       // Garçom / Pessoal de Sala
+  KITCHEN     // Ecrã da Cozinha (KDS)
 }
 
 enum OrderStatus {
@@ -42,14 +43,14 @@ model Restaurant {
 
 model User {
   id           String   @id @default(uuid())
-  restaurantId String   @map("restaurant_id")
+  restaurantId String?   @map("restaurant_id")
   name         String
   email        String   @unique
   passwordHash String   @map("password_hash")
   role         UserRole @default(STAFF)
   createdAt    DateTime @default(now()) @map("created_at")
 
-  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 
   @@map("users")
 }
