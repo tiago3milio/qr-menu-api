@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { prisma } from './lib/prisma.js';
 import { restaurantRoutes } from './modules/restaurants/restaurant.routes.js';
+import { menuRoutes } from './modules/menu/menu.routes.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -14,6 +15,7 @@ fastify.get('/health', async () => {
 
 // Registar Módulos
 await fastify.register(restaurantRoutes, { prefix: '/api' });
+await fastify.register(menuRoutes, { prefix: '/api' });
 
 const start = async () => {
   try {
