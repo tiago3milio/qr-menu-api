@@ -72,10 +72,23 @@ export class OrdersService {
     return this.ordersRepository.findOrdersByRestaurant(restaurantId, status);
   }
 
-  async updateStatus(orderId: string, status: OrderStatus) {
-    const existingOrder = await this.ordersRepository.findOrderById(orderId);
-    if (!existingOrder) {
+  async updateStatus(
+    orderId: string,
+    status: OrderStatus,
+    userRestaurantId?: string,
+  ) {
+    const order = await this.ordersRepository.findOrderById(
+      orderId,
+      userRestaurantId,
+    );
+
+    if (!order) {
       throw new Error("ORDER_NOT_FOUND");
+    }
+
+    // Se não for SUPER_ADMIN, valida se o pedido pertence ao restaurante do utilizador
+    if (userRestaurantId && order.restaurantId !== userRestaurantId) {
+      throw new Error("ORDER_NOT_FOUND"); // Ocultamos a existência por razões de segurança
     }
 
     const updatedOrder = await this.ordersRepository.updateOrderStatus(
@@ -83,8 +96,15 @@ export class OrdersService {
       status,
     );
 
-    // EMITIR EVENTO WEBSOCKET DE MUDANÇA DE ESTADO
-    socketManager.notifyStatusUpdate(existingOrder.restaurantId, updatedOrder);
+    // Notifica a sala da cozinha em tempo real via WebSocket
+    socketManager.notifyStatusUpdate(order.restaurantId, {
+      event: "ORDER_STATUS_UPDATED",
+      payload: {
+        orderId: updatedOrder.id,
+        status: updatedOrder.status,
+        updatedAt: updatedOrder.updatedAt,
+      },
+    });
 
     return updatedOrder;
   }

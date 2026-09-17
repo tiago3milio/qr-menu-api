@@ -1,6 +1,6 @@
-import { prisma } from '../../lib/prisma.js';
-import { CreateOrderInput, UpdateOrderStatusInput } from './orders.schema.js';
-import { OrderStatus } from '../../generated/prisma/client.js';
+import { prisma } from "../../lib/prisma.js";
+import { CreateOrderInput, UpdateOrderStatusInput } from "./orders.schema.js";
+import { OrderStatus } from "../../generated/prisma/client.js";
 
 export interface PreparedOrderItem {
   menuItemId: string;
@@ -14,7 +14,7 @@ export class OrdersRepository {
   async createOrderWithItems(
     data: CreateOrderInput,
     preparedItems: PreparedOrderItem[],
-    totalAmount: number
+    totalAmount: number,
   ) {
     return prisma.$transaction(async (tx) => {
       const order = await tx.order.create({
@@ -23,7 +23,7 @@ export class OrdersRepository {
           tableId: data.tableId,
           notes: data.notes,
           totalAmount,
-          status: 'PENDING',
+          status: "PENDING",
           items: {
             createMany: {
               data: preparedItems,
@@ -42,11 +42,18 @@ export class OrdersRepository {
     });
   }
 
-  async findOrderById(orderId: string) {
-    return prisma.order.findUnique({
-      where: { id: orderId },
+  async findOrderById(orderId: string, restaurantId?: string) {
+    return prisma.order.findFirst({
+      where: {
+        id: orderId,
+        ...(restaurantId ? { restaurantId } : {}),
+      },
       include: {
-        items: true,
+        items: {
+          include: {
+            menuItem: true,
+          },
+        },
         table: true,
       },
     });
@@ -58,7 +65,7 @@ export class OrdersRepository {
         restaurantId,
         ...(status ? { status } : {}),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       include: {
         items: true,
         table: {
@@ -74,9 +81,7 @@ export class OrdersRepository {
       data: { status },
       include: {
         items: true,
-        table: {
-          select: { number: true },
-        },
+        table: true,
       },
     });
   }
