@@ -12,10 +12,16 @@ class OrderSocketManager {
       this.connections.set(restaurantId, new Set());
     }
 
-    this.connections.get(restaurantId)!.add(socket);
+    const room = this.connections.get(restaurantId)!;
+    room.add(socket);
 
-    socket.on('close', () => {
-      this.removeConnection(restaurantId, socket);
+    // Eventos de limpeza de socket
+    const cleanup = () => this.removeConnection(restaurantId, socket);
+
+    socket.on('close', cleanup);
+    socket.on('error', (err) => {
+      // Evita unhandled errors no event emitter do socket
+      cleanup();
     });
   }
 
@@ -29,36 +35,39 @@ class OrderSocketManager {
     }
   }
 
-  notifyNewOrder(restaurantId: string, orderData: any) {
+  /**
+   * Método genérico de transmissão para evitar repetição de código
+   * e encapsular o envio seguro de mensagens.
+   */
+  private broadcastToRoom(restaurantId: string, event: string, data: any) {
     const sockets = this.connections.get(restaurantId);
-    if (!sockets) return;
+    if (!sockets || sockets.size === 0) return;
 
-    const payload = JSON.stringify({
-      event: 'NEW_ORDER',
-      data: orderData,
-    });
+    const payload = JSON.stringify({ event, data });
 
     for (const socket of sockets) {
       if (socket.readyState === WebSocket.OPEN) {
-        socket.send(payload);
+        try {
+          socket.send(payload);
+        } catch (err) {
+          // Se o envio falhar por quebra abrupta de rede, remove o socket imediatamente
+          this.removeConnection(restaurantId, socket);
+        }
+      } else if (
+        socket.readyState === WebSocket.CLOSING ||
+        socket.readyState === WebSocket.CLOSED
+      ) {
+        this.removeConnection(restaurantId, socket);
       }
     }
   }
 
+  notifyNewOrder(restaurantId: string, orderData: any) {
+    this.broadcastToRoom(restaurantId, 'NEW_ORDER', orderData);
+  }
+
   notifyStatusUpdate(restaurantId: string, orderData: any) {
-    const sockets = this.connections.get(restaurantId);
-    if (!sockets) return;
-
-    const payload = JSON.stringify({
-      event: 'ORDER_STATUS_UPDATED',
-      data: orderData,
-    });
-
-    for (const socket of sockets) {
-      if (socket.readyState === WebSocket.OPEN) {
-        socket.send(payload);
-      }
-    }
+    this.broadcastToRoom(restaurantId, 'ORDER_STATUS_UPDATED', orderData);
   }
 }
 
