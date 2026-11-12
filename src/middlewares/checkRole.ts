@@ -1,33 +1,60 @@
-import { FastifyReply, FastifyRequest } from 'fastify';
+import { FastifyReply, FastifyRequest } from "fastify";
+import { prisma } from "../lib/prisma.js";
+
+function tokenFromSubprotocol(header: string | string[] | undefined) {
+  const values = (Array.isArray(header) ? header.join(",") : header ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  const protocol = values.find((value) => value.startsWith("bearer."));
+  return protocol?.slice("bearer.".length);
+}
 
 export function authorize(allowedRoles: string[]) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      const tokenFromQuery = (request.query as { token?: string })?.token;
+      const protocolToken = tokenFromSubprotocol(
+        request.headers["sec-websocket-protocol"],
+      );
 
-      if (tokenFromQuery) {
-        // Descodifica e valida o token da query string manualmente
-        const decoded = request.server.jwt.verify(tokenFromQuery);
-        request.user = decoded as typeof request.user;
+      if (protocolToken) {
+        request.user = request.server.jwt.verify(protocolToken) as typeof request.user;
       } else {
-        // Valida o token vindo do header Authorization: Bearer <token>
         await request.jwtVerify();
       }
-    } catch (err) {
+    } catch {
       return reply.status(401).send({
-        error: 'Token de autenticação inválido, expirado ou ausente.',
+        error: "Token de autenticação inválido, expirado ou ausente.",
       });
     }
 
-    const user = request.user;
+    const record = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { active: true, role: true, restaurantId: true },
+    });
 
-    if (user.role === 'SUPER_ADMIN') {
-      return;
+    if (!record?.active) {
+      return reply.status(401).send({ error: "Sessão revogada." });
     }
 
-    if (!allowedRoles.includes(user.role)) {
+    const impersonatedBy = request.user.impersonatedBy;
+    request.user = {
+      sub: request.user.sub,
+      role: record.role,
+      restaurantId: record.restaurantId,
+      ...(impersonatedBy ? { impersonatedBy } : {}),
+    };
+
+    if (impersonatedBy && record.role === "SUPER_ADMIN") {
       return reply.status(403).send({
-        error: 'Acesso negado. O seu cargo não tem permissão para esta ação.',
+        error: "Uma sessão de apoio não pode agir como super-admin.",
+      });
+    }
+
+    if (!allowedRoles.includes(request.user.role)) {
+      return reply.status(403).send({
+        error: "Acesso negado. O seu cargo não tem permissão para esta ação.",
       });
     }
   };

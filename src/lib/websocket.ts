@@ -1,73 +1,127 @@
-import { WebSocket } from 'ws';
+import { WebSocket } from "ws";
+
+type RoomMap = Map<string, Set<WebSocket>>;
 
 class OrderSocketManager {
   private connections = new Map<string, Set<WebSocket>>();
+  private publicMenus = new Map<string, Set<WebSocket>>();
+  private tableRooms = new Map<string, Set<WebSocket>>();
 
   addConnection(restaurantId: string, socket: WebSocket) {
-    if (!socket || typeof socket.on !== 'function') {
-      return;
-    }
-
-    if (!this.connections.has(restaurantId)) {
-      this.connections.set(restaurantId, new Set());
-    }
-
-    const room = this.connections.get(restaurantId)!;
-    room.add(socket);
-
-    // Eventos de limpeza de socket
-    const cleanup = () => this.removeConnection(restaurantId, socket);
-
-    socket.on('close', cleanup);
-    socket.on('error', (err) => {
-      // Evita unhandled errors no event emitter do socket
-      cleanup();
+    this.track(this.connections, restaurantId, socket, () => {
+      this.drop(this.connections, restaurantId, socket);
     });
   }
 
-  removeConnection(restaurantId: string, socket: WebSocket) {
-    const sockets = this.connections.get(restaurantId);
-    if (sockets) {
-      sockets.delete(socket);
-      if (sockets.size === 0) {
-        this.connections.delete(restaurantId);
-      }
-    }
+  addGuest(restaurantId: string, tableId: string | null, socket: WebSocket) {
+    const tableKey = tableId ? `${restaurantId}:${tableId}` : null;
+    const cleanup = () => {
+      this.drop(this.publicMenus, restaurantId, socket);
+      if (tableKey) this.drop(this.tableRooms, tableKey, socket);
+    };
+    this.track(this.publicMenus, restaurantId, socket, cleanup);
+    if (tableKey) this.place(this.tableRooms, tableKey, socket);
   }
 
-  /**
-   * Método genérico de transmissão para evitar repetição de código
-   * e encapsular o envio seguro de mensagens.
-   */
-  private broadcastToRoom(restaurantId: string, event: string, data: any) {
-    const sockets = this.connections.get(restaurantId);
+  private track(rooms: RoomMap, key: string, socket: WebSocket, cleanup: () => void) {
+    if (!socket || typeof socket.on !== "function") return;
+    this.place(rooms, key, socket);
+    socket.on("close", cleanup);
+    socket.on("error", cleanup);
+  }
+
+  private place(rooms: RoomMap, key: string, socket: WebSocket) {
+    const room = rooms.get(key) ?? new Set<WebSocket>();
+    room.add(socket);
+    rooms.set(key, room);
+  }
+
+  private drop(rooms: RoomMap, key: string, socket: WebSocket) {
+    const sockets = rooms.get(key);
+    if (!sockets) return;
+    sockets.delete(socket);
+    if (sockets.size === 0) rooms.delete(key);
+  }
+
+  private broadcast(rooms: RoomMap, key: string, event: string, data: unknown) {
+    const sockets = rooms.get(key);
     if (!sockets || sockets.size === 0) return;
-
     const payload = JSON.stringify({ event, data });
-
     for (const socket of sockets) {
       if (socket.readyState === WebSocket.OPEN) {
         try {
           socket.send(payload);
-        } catch (err) {
-          // Se o envio falhar por quebra abrupta de rede, remove o socket imediatamente
-          this.removeConnection(restaurantId, socket);
+        } catch {
+          this.drop(rooms, key, socket);
         }
-      } else if (
-        socket.readyState === WebSocket.CLOSING ||
-        socket.readyState === WebSocket.CLOSED
-      ) {
-        this.removeConnection(restaurantId, socket);
+      } else if (socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED) {
+        this.drop(rooms, key, socket);
       }
     }
   }
 
-  notifyNewOrder(restaurantId: string, orderData: any) {
-    this.broadcastToRoom(restaurantId, 'NEW_ORDER', orderData);
+  send(socket: WebSocket, event: string, data: unknown) {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ event, data }));
   }
 
-  notifyStatusUpdate(restaurantId: string, orderData: any) {
-    this.broadcastToRoom(restaurantId, 'ORDER_STATUS_UPDATED', orderData);
+  notifyNewOrder(restaurantId: string, orderData: unknown) {
+    this.broadcast(this.connections, restaurantId, "NEW_ORDER", orderData);
+  }
+
+  notifyStatusUpdate(restaurantId: string, orderData: unknown) {
+    this.broadcast(this.connections, restaurantId, "ORDER_STATUS_UPDATED", orderData);
+  }
+
+  notifyMenuUpdated(restaurantId: string) {
+    const data = { restaurantId };
+    this.broadcast(this.connections, restaurantId, "MENU_UPDATED", data);
+    this.broadcast(this.publicMenus, restaurantId, "MENU_UPDATED", data);
+  }
+
+  notifyCart(restaurantId: string, tableId: string, data: unknown) {
+    this.broadcast(this.tableRooms, `${restaurantId}:${tableId}`, "CART_UPDATED", data);
+  }
+
+  snapshot() {
+    const ids = new Set<string>([...this.connections.keys(), ...this.publicMenus.keys()]);
+    for (const key of this.tableRooms.keys()) {
+      const split = key.lastIndexOf(":");
+      if (split > 0) ids.add(key.slice(0, split));
+    }
+
+    return [...ids].map((restaurantId) => {
+      let tableClients = 0;
+      const prefix = `${restaurantId}:`;
+      for (const [key, sockets] of this.tableRooms) {
+        if (key.startsWith(prefix)) tableClients += sockets.size;
+      }
+      return {
+        restaurantId,
+        kitchen: this.connections.get(restaurantId)?.size ?? 0,
+        publicClients: this.publicMenus.get(restaurantId)?.size ?? 0,
+        tableClients,
+      };
+    }).filter((row) => row.kitchen + row.publicClients + row.tableClients > 0);
+  }
+
+  closeAll() {
+    const sockets = new Set<WebSocket>();
+    for (const rooms of [this.connections, this.publicMenus, this.tableRooms]) {
+      for (const room of rooms.values()) {
+        for (const socket of room) sockets.add(socket);
+      }
+    }
+    for (const socket of sockets) {
+      try {
+        socket.close();
+      } catch {
+        // O processo está a terminar. Um socket já fechado não impede os outros.
+      }
+    }
+    this.connections.clear();
+    this.publicMenus.clear();
+    this.tableRooms.clear();
   }
 }
 

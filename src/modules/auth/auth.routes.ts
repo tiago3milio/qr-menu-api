@@ -1,14 +1,147 @@
-import { FastifyInstance } from 'fastify';
-import { AuthController } from './auth.controller.js';
+import { FastifyInstance } from "fastify";
+import { AuthController } from "./auth.controller.js";
+import { authorize } from "../../middlewares/checkRole.js";
+import {
+  forgotPasswordSchema,
+  inviteUserSchema,
+  loginSchema,
+  memberParamsSchema,
+  registerUserSchema,
+  resetPasswordSchema,
+  updateMemberSchema,
+} from "./auth.schema.js";
 
 const controller = new AuthController();
 
-export async function authRoutes(fastify: FastifyInstance) {
-  fastify.post('/auth/register', controller.register.bind(controller));
-  fastify.post('/auth/login', controller.login.bind(controller));
+const authLimit = {
+  rateLimit: {
+    max: 10,
+    timeWindow: "1 minute",
+  },
+};
 
-  // Rota de teste para validar token
-  fastify.get('/auth/me', { onRequest: [fastify.authenticate] }, async (request) => {
-    return request.user;
-  });
+export async function authRoutes(fastify: FastifyInstance) {
+  fastify.post(
+    "/auth/register",
+    {
+      config: authLimit,
+      schema: {
+        tags: ["Auth"],
+        summary: "Registar gestor do restaurante",
+        description:
+          "Rota pública. Cria um ADMIN, ainda sem restaurante. O estabelecimento cria-se depois, em POST /api/restaurants, e a conta fica presa a esse restaurantId.",
+        body: registerUserSchema,
+      },
+    },
+    controller.register.bind(controller),
+  );
+
+  fastify.post(
+    "/auth/login",
+    {
+      config: authLimit,
+      schema: {
+        tags: ["Auth"],
+        summary: "Iniciar sessão",
+        description:
+          "Rota pública. Devolve o utilizador e um JWT com role, restaurantId e sub. Expira em 7 dias.",
+        body: loginSchema,
+      },
+    },
+    controller.login.bind(controller),
+  );
+
+  fastify.post(
+    "/auth/forgot-password",
+    {
+      config: authLimit,
+      schema: {
+        tags: ["Auth"],
+        summary: "Pedir reposição da password",
+        description:
+          "Rota pública. Se a conta existir e estiver ativa, envia um email SMTP com um código OTP de 6 dígitos. O código expira em 10 minutos e só pode ser usado uma vez. A resposta é a mesma quando o email não existe, para não revelar contas. Requer SMTP_HOST, SMTP_USER, SMTP_PASS e SMTP_FROM. No Gmail, o remetente tem de ser a conta autenticada. Limitada a 10 pedidos por minuto por IP.",
+        body: forgotPasswordSchema,
+      },
+    },
+    controller.forgotPassword.bind(controller),
+  );
+
+  fastify.post(
+    "/auth/reset-password",
+    {
+      config: authLimit,
+      schema: {
+        tags: ["Auth"],
+        summary: "Definir uma password nova",
+        description:
+          "Rota pública. Recebe o email, o código OTP de 6 dígitos e a password nova. Código inválido, expirado ou já usado devolve 400. A password antiga deixa de servir.",
+        body: resetPasswordSchema,
+      },
+    },
+    controller.resetPassword.bind(controller),
+  );
+
+  fastify.post(
+    "/auth/invite",
+    {
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Auth"],
+        summary: "Convidar outro gestor",
+        description:
+          "Requer JWT de ADMIN com restaurante. A conta nova é ADMIN do mesmo restaurantId e tem o CRUD do estabelecimento. A API gera a password e envia um código por email para a pessoa a definir em /login/repor. Outro restaurantId no body devolve 403.",
+        security: [{ bearerAuth: [] }],
+        body: inviteUserSchema,
+      },
+    },
+    controller.invite.bind(controller),
+  );
+
+  fastify.get(
+    "/auth/team",
+    {
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Auth"],
+        summary: "Listar a equipa do restaurante",
+        description:
+          "Requer JWT de ADMIN. Devolve os gestores do restaurante do token, sem a password.",
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    controller.listTeam.bind(controller),
+  );
+
+  fastify.patch(
+    "/auth/members/:userId",
+    {
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Auth"],
+        summary: "Ativar ou desativar um gestor",
+        description:
+          "Requer JWT de ADMIN. Desativa ou reativa outro gestor do mesmo restaurante. A própria conta não pode ser desativada. Uma conta inativa deixa de conseguir entrar.",
+        security: [{ bearerAuth: [] }],
+        params: memberParamsSchema,
+        body: updateMemberSchema,
+      },
+    },
+    controller.updateMember.bind(controller),
+  );
+
+  fastify.get(
+    "/auth/me",
+    {
+      onRequest: [fastify.authenticate],
+      schema: {
+        tags: ["Auth"],
+        summary: "Ler a sessão atual",
+        description: "Requer JWT. Devolve sub, role e restaurantId do token.",
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      return request.user;
+    },
+  );
 }

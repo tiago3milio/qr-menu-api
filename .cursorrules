@@ -1,0 +1,59 @@
+Atua como um Arquiteto de Software Sénior e especialista em Node.js, Fastify, Prisma e Segurança Multi-Tenant. 
+
+Quero que executes a refatoração e finalização completa desta API de QR Menu & KDS, aplicando rigorosamente as correções e boas práticas identificadas na nossa auditoria.
+
+Executa as seguintes alterações passo a passo no codebase:
+
+---
+
+### 1. SEGURANÇA & SEGREDOS (WebSocket & Middleware)
+- **Remover Token dos Logs (WebSocket Subprotocol):**
+  - Em `src/middlewares/checkRole.ts`, altera a extração do token. Elimina o suporte a query string (`?token=`) e passa a extrair o token do header `Sec-WebSocket-Protocol` procurando por prefixos `bearer.<token>`, mantendo o fallback para o header `Authorization: Bearer <token>`.
+  - Garante que a rota de WebSocket em `src/modules/orders/orders.routes.ts` aceita a conexão e não falha o handshake do subprotocolo.
+- **Revogação de Sessão & Sync de Permissões em Tempo Real:**
+  - No `checkRole.ts`, após validar a assinatura JWT, faz uma consulta rápida ao utilizador (`prisma.user.findUnique`) para confirmar se `active === true`. Se a conta estiver desativada, devolve HTTP 401 (`Sessão revogada`).
+  - Atualiza em runtime os valores de `request.user.role` e `request.user.restaurantId` com os dados atuais da base de dados.
+
+---
+
+### 2. INTEGRIDADE DE DADOS & ATOMICIDADE NO KDS
+- **Prevenção de Race Conditions no Estado do Pedido:**
+  - Em `src/modules/orders/orders.repository.ts`, altera o método de atualização de estado de pedidos para utilizar `prisma.order.updateMany` com a condição estrita: 
+    `{ where: { id: orderId, restaurantId, status: currentStatus }, data: { status: nextStatus } }`.
+  - Se `updated.count !== 1`, lança o erro de negócio `"INVALID_STATUS_TRANSITION"`.
+  - Atualiza a assinatura do `OrdersService.updateStatus` para receber o estado esperado/atual do pedido e repassar ao repository.
+- **Privacidade de Pedidos Públicos:**
+  - Garante que a criação do pedido (`createOrder`) gera e guarda um `publicToken` único (UUID ou string aleatória).
+  - Substitui qualquer listagem pública exposta por número de mesa por uma rota estrita `GET /api/public/orders/:publicToken` para que o cliente veja apenas os seus próprios pedidos através desse token.
+
+---
+
+### 3. TRATAMENTO GLOBAL DE ERROS & REGRAS DE NEGÓCIO
+- **Mapeamento Unificado de Erros no Fastify:**
+  - Em `src/app.ts` no `setErrorHandler`, adiciona um mapa explícito de erros de negócio para códigos HTTP para evitar excepções 500 indesejadas:
+    - `CATEGORY_NOT_FOUND` / `ORDER_NOT_FOUND` -> 404
+    - `SLUG_ALREADY_EXISTS` / `INVALID_STATUS_TRANSITION` -> 409
+    - `INVALID_TABLE` / `INVALID_MENU_ITEMS` -> 400
+  - Unifica as respostas de erro de validação do Zod para usarem sempre o formato padronizado `{ error: "...", details: ... }`.
+
+---
+
+### 4. LIMPEZA DA API (Princípio de Responsabilidade Única)
+- **Desacoplar Geração de QR Code:**
+  - Remove as bibliotecas de geração de imagem/canvas (`qrcode`, PNG, SVG) do backend (`restaurant.service.ts` e rotas `/qr.png` / `/qr.svg`).
+  - A API deve servir estritamente os dados estruturados (`qrToken` opaco/UUID ou `slug` do restaurante), deixando o render visual do QR Code a cargo do Frontend (React).
+
+---
+
+### 5. INFRAESTRUTURA, GRACEFUL SHUTDOWN & DEPLOY READY
+- **Graceful Shutdown & Sockets:**
+  - Em `src/lib/websocket.ts`, adiciona o método `closeAll()` ao `OrderSocketManager` para encerrar limpos todos os sockets ativos.
+  - Em `src/server.ts`, adiciona os handlers de `SIGTERM` e `SIGINT` que chamam `socketManager.closeAll()`, `fastify.close()` e `prisma.$disconnect()`.
+- **Configuração do Servidor & Proxies:**
+  - Configura `Fastify({ trustProxy: true })` para leitura correta de IPs do cliente atrás de Nginx/Cloudflare.
+  - Cria/Atualiza o endpoint de `/health` para executar um `SELECT 1` no Prisma (`prisma.$queryRaw\`SELECT 1\``) antes de responder 200 OK.
+  - Certifica-te de que o Swagger (`src/plugins/docs.ts`) só é registado quando `NODE_ENV !== "production"`.
+
+---
+
+Por favor, aplica estas alterações nos ficheiros correspondentes e confirma que o TypeScript compila sem erros executando o comando de build (`npm run build`).

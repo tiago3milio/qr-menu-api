@@ -3,9 +3,13 @@ import fastifyJwt from '@fastify/jwt';
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 export default fp(async (fastify: FastifyInstance) => {
-  // 1. Registar o plugin JWT
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    throw new Error("JWT_SECRET é obrigatório para arrancar a API.");
+  }
+
   await fastify.register(fastifyJwt, {
-    secret: process.env.JWT_SECRET || 'supersecret_change_me_in_production',
+    secret,
   });
 
   // 2. Anexar o decorator de autenticação globalmente

@@ -8,35 +8,66 @@ datasource db {
 }
 
 enum UserRole {
-  SUPER_ADMIN // Administrador Global da Plataforma SaaS
-  OWNER       // Dono da Franquia / Restaurante
-  ADMIN       // Gerente do Restaurante
-  STAFF       // Garçom / Pessoal de Sala
-  KITCHEN     // Ecrã da Cozinha (KDS)
+  SUPER_ADMIN // Administrador da plataforma
+  ADMIN       // Gestor do restaurante
 }
 
 enum OrderStatus {
   PENDING
-  CONFIRMED
   PREPARING
   READY
-  SERVED
-  CANCELLED
+  DELIVERED
+}
+
+enum PlanCode {
+  ESSENCIAL
+  PROFISSIONAL
+  REDE
+}
+
+enum SubscriptionStatus {
+  NONE
+  INCOMPLETE
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum SuggestionKind {
+  PAIR
+  EXTRA
 }
 
 model Restaurant {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique
-  logoUrl   String?  @map("logo_url")
-  createdAt DateTime @default(now()) @map("created_at")
+  id           String   @id @default(uuid())
+  name         String
+  slug         String   @unique
+  logoUrl      String?  @map("logo_url")
+  primaryColor String?  @map("primary_color")
+  accentColor  String?  @map("accent_color")
+  openingHours         String?            @map("opening_hours")
+  timezone             String             @default("Europe/Lisbon")
+  suspended            Boolean            @default(false)
+  archivedAt           DateTime?          @map("archived_at")
+  plan                 PlanCode           @default(ESSENCIAL)
+  subscriptionStatus   SubscriptionStatus @default(NONE) @map("subscription_status")
+  pastDueAt            DateTime?          @map("past_due_at")
+  planLocked           Boolean            @default(false) @map("plan_locked")
+  maxTables            Int?               @map("max_tables")
+  sharedCartEnabled    Boolean            @default(true) @map("shared_cart_enabled")
+  smartCategoriesEnabled Boolean          @default(true) @map("smart_categories_enabled")
+  stripeCustomerId     String?            @unique @map("stripe_customer_id")
+  stripeSubscriptionId String?            @unique @map("stripe_subscription_id")
+  createdAt            DateTime           @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users      User[]
-  tables     Table[]
-  categories MenuCategory[]
-  items      MenuItem[]
-  orders     Order[]
+  users        User[]
+  tables       Table[]
+  categories   MenuCategory[]
+  items        MenuItem[]
+  orders       Order[]
+  carts        TableCart[]
+  suggestions  MenuSuggestion[]
 
   @@map("restaurants")
 }
@@ -47,12 +78,56 @@ model User {
   name         String
   email        String   @unique
   passwordHash String   @map("password_hash")
-  role         UserRole @default(STAFF)
+  role         UserRole @default(ADMIN)
+  active       Boolean  @default(true)
   createdAt    DateTime @default(now()) @map("created_at")
 
   restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  passwordResets PasswordResetToken[]
+  auditLogs      AuditLog[]
 
   @@map("users")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String   @map("actor_id")
+  action     String
+  targetType String   @map("target_type")
+  targetId   String?  @map("target_id")
+  payload    Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@map("audit_logs")
+}
+
+model PlatformSetting {
+  id                 String   @id @default("default")
+  defaultTimezone    String   @default("Europe/Lisbon") @map("default_timezone")
+  defaultCurrency    String   @default("EUR") @map("default_currency")
+  supportedLanguages String[] @default(["pt"]) @map("supported_languages")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
 }
 
 model Table {
@@ -65,6 +140,7 @@ model Table {
 
   restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   orders     Order[]
+  cart       TableCart?
 
   @@unique([restaurantId, number])
   @@map("tables")
@@ -75,7 +151,10 @@ model MenuCategory {
   restaurantId String  @map("restaurant_id")
   name         String
   sortOrder    Int     @default(0) @map("sort_order")
-  active       Boolean @default(true)
+  active         Boolean @default(true)
+  soldOut        Boolean @default(false) @map("sold_out")
+  availableFrom  String? @map("available_from") @db.VarChar(5)
+  availableUntil String? @map("available_until") @db.VarChar(5)
 
   restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   items      MenuItem[]
@@ -93,11 +172,18 @@ model MenuItem {
   price        Decimal @db.Decimal(10, 2)
   imageUrl     String? @map("image_url")
   active       Boolean @default(true)
+  soldOut      Boolean @default(false) @map("sold_out")
+  isVegan      Boolean @default(false) @map("is_vegan")
+  isGlutenFree Boolean @default(false) @map("is_gluten_free")
   sortOrder    Int     @default(0) @map("sort_order")
+  stockCount   Int?    @map("stock_count")
 
-  restaurant Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  category   MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  orderItems OrderItem[]
+  restaurant    Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  category      MenuCategory     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  orderItems    OrderItem[]
+  suggestions   MenuSuggestion[] @relation("SuggestionSource")
+  suggestedBy   MenuSuggestion[] @relation("SuggestionTarget")
+  cartLines     TableCartLine[]
 
   @@unique([restaurantId, categoryId, name])
   @@map("menu_items")
@@ -107,6 +193,7 @@ model Order {
   id           String      @id @default(uuid())
   restaurantId String      @map("restaurant_id")
   tableId      String      @map("table_id")
+  publicToken  String      @unique @default(uuid()) @map("public_token")
   status       OrderStatus @default(PENDING)
   notes        String?
   totalAmount  Decimal     @map("total_amount") @db.Decimal(10, 2)
@@ -133,4 +220,48 @@ model OrderItem {
   menuItem MenuItem @relation(fields: [menuItemId], references: [id])
 
   @@map("order_items")
+}
+
+model MenuSuggestion {
+  id              String         @id @default(uuid())
+  restaurantId    String         @map("restaurant_id")
+  itemId          String         @map("item_id")
+  suggestedItemId String         @map("suggested_item_id")
+  kind            SuggestionKind
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  item       MenuItem   @relation("SuggestionSource", fields: [itemId], references: [id], onDelete: Cascade)
+  suggested  MenuItem   @relation("SuggestionTarget", fields: [suggestedItemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, suggestedItemId, kind])
+  @@index([restaurantId])
+  @@map("menu_suggestions")
+}
+
+model TableCart {
+  id           String   @id @default(uuid())
+  restaurantId String   @map("restaurant_id")
+  tableId      String   @unique @map("table_id")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table      Table           @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  lines      TableCartLine[]
+
+  @@unique([restaurantId, tableId])
+  @@map("table_carts")
+}
+
+model TableCartLine {
+  id         String  @id @default(uuid())
+  cartId     String  @map("cart_id")
+  menuItemId String  @map("menu_item_id")
+  quantity   Int
+  notes      String?
+
+  cart     TableCart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  menuItem MenuItem  @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, menuItemId])
+  @@map("table_cart_lines")
 }

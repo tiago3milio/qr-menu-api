@@ -1,27 +1,107 @@
 import { FastifyInstance } from "fastify";
+import { z } from "zod";
 import { OrdersController } from "./orders.controller.js";
 import { socketManager } from "../../lib/websocket.js";
 import { authorize } from "../../middlewares/checkRole.js";
+import { restaurantClosed } from "../../lib/availability.js";
+import { assertSubscriptionOpen } from "../../lib/subscription.js";
+import { prisma } from "../../lib/prisma.js";
+import { applyCartOp, readCart } from "../carts/cart.service.js";
+import { cartOpSchema } from "../carts/cart.schema.js";
+import {
+  createOrderSchema,
+  publicOrderParamsSchema,
+  listOrdersParamsSchema,
+  listOrdersQuerySchema,
+  updateOrderStatusParamsSchema,
+  updateOrderStatusSchema,
+} from "./orders.schema.js";
 
 const controller = new OrdersController();
 
 export async function orderRoutes(fastify: FastifyInstance) {
   // --- Rota Pública (Mesa do Cliente) ---
-  fastify.post("/public/orders", controller.createOrder.bind(controller));
+  fastify.post(
+    "/public/orders",
+    {
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+        },
+      },
+      schema: {
+        tags: ["Orders"],
+        summary: "Criar pedido na mesa",
+        description:
+          "Rota pública. O cliente envia o slug do restaurante, o número da mesa e os itens. A mesa tem de estar ativa e o restaurante não pode estar suspenso. Itens esgotados são recusados. O pedido nasce PENDING e a cozinha recebe o evento. Limitada a 30 pedidos por minuto por IP.",
+        body: createOrderSchema,
+      },
+    },
+    controller.createOrder.bind(controller),
+  );
+
+  fastify.get(
+    "/public/orders/:publicToken",
+    {
+      schema: {
+        tags: ["Orders"],
+        summary: "Ler um pedido pelo token público",
+        description:
+          "Rota pública, sem JWT. O token nasce com o pedido e só mostra esse pedido. Token inválido ou restaurante suspenso devolve 404.",
+        params: publicOrderParamsSchema,
+      },
+    },
+    controller.getPublicOrder.bind(controller),
+  );
 
   // --- Rotas Privadas (Gestão / Cozinha) ---
   fastify.get(
     "/restaurants/:restaurantId/orders",
     {
-      onRequest: authorize(["OWNER", "ADMIN", "STAFF", "KITCHEN"]),
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Orders"],
+        summary: "Listar pedidos do dia",
+        description:
+          "Requer JWT de ADMIN, limitado ao restaurante do token. Devolve só os pedidos criados desde a meia-noite local do servidor. O restaurantId do caminho tem de ser o do token. O filtro status continua disponível. SUPER_ADMIN não opera pedidos do dia a dia.",
+        security: [{ bearerAuth: [] }],
+        params: listOrdersParamsSchema,
+        querystring: listOrdersQuerySchema,
+      },
     },
     controller.listOrders.bind(controller)
+  );
+
+  fastify.get(
+    "/orders/:orderId",
+    {
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Orders"],
+        summary: "Ler um pedido",
+        description:
+          "Requer JWT de ADMIN, limitado ao restaurante do token. O pedido tem de pertencer ao restaurante do token.",
+        security: [{ bearerAuth: [] }],
+        params: updateOrderStatusParamsSchema,
+      },
+    },
+    controller.getOrder.bind(controller),
   );
 
   fastify.patch(
     "/orders/:orderId/status",
     {
-      onRequest: authorize(["OWNER", "ADMIN", "STAFF", "KITCHEN"]),
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Orders"],
+        summary: "Alterar o estado do pedido",
+        description:
+          "Requer JWT de ADMIN, limitado ao restaurante do token. O pedido tem de pertencer ao restaurante do token. Só avança um passo: pending, preparing, ready, delivered. Saltar estado devolve 409.",
+        security: [{ bearerAuth: [] }],
+        params: updateOrderStatusParamsSchema,
+        body: updateOrderStatusSchema,
+      },
     },
     controller.updateStatus.bind(controller)
   );
@@ -31,8 +111,15 @@ export async function orderRoutes(fastify: FastifyInstance) {
     "/ws/kitchen/:restaurantId",
     {
       websocket: true,
-      // Valida se o utilizador tem token e se a role é permitida antes de abrir o socket
-      onRequest: authorize(["OWNER", "ADMIN", "STAFF", "KITCHEN"]),
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Orders"],
+        summary: "Canal em tempo real da cozinha",
+        description:
+          "WebSocket. Requer JWT de ADMIN no header Authorization ou no subprotocolo Sec-WebSocket-Protocol com o valor bearer.<token>. O servidor devolve esse mesmo subprotocolo no handshake. O restaurantId tem de ser o do token. Eventos: CONNECTED, NEW_ORDER, ORDER_STATUS_UPDATED, MENU_UPDATED, ERROR.",
+        security: [{ bearerAuth: [] }],
+        params: listOrdersParamsSchema,
+      },
     },
     (connection, request) => {
       const socket = (connection as any)?.socket ?? connection;
@@ -40,7 +127,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
       const user = request.user;
 
       // Trava Multi-Tenant: Garante que o utilizador só se conecta à sala do SEU próprio restaurante
-      if (user.role !== "SUPER_ADMIN" && user.restaurantId !== restaurantId) {
+      if (user.restaurantId !== restaurantId) {
         socket.send(
           JSON.stringify({
             event: "ERROR",
@@ -68,4 +155,100 @@ export async function orderRoutes(fastify: FastifyInstance) {
       );
     }
   );
+
+  fastify.get(
+    "/ws/public/:restaurantId",
+    {
+      websocket: true,
+      schema: {
+        tags: ["Orders"],
+        summary: "Canal público do menu e do carrinho da mesa",
+        description:
+          "WebSocket só de leitura do menu, mais alterações do carrinho quando a query mesa é o qrToken de uma mesa activa deste restaurante. Não aceita JWT. Eventos enviados: CONNECTED, MENU_UPDATED, CART_UPDATED, CART_REJECTED. O cliente só pode alterar o carrinho da mesa resolvida por esse token.",
+        params: listOrdersParamsSchema,
+      },
+    },
+    async (connection, request) => {
+      const socket = (connection as { socket?: typeof connection }).socket ?? connection;
+      const parsedId = z.uuid().safeParse((request.params as { restaurantId?: string }).restaurantId);
+      if (!parsedId.success || !socket || typeof socket.on !== "function") {
+        socket?.close();
+        return;
+      }
+
+      const restaurantId = parsedId.data;
+      const restaurant = await prisma.restaurant.findUnique({
+        where: { id: restaurantId },
+        select: {
+          id: true,
+          suspended: true,
+          archivedAt: true,
+          sharedCartEnabled: true,
+          subscriptionStatus: true,
+          pastDueAt: true,
+        },
+      });
+      if (!restaurant || restaurantClosed(restaurant)) {
+        socket.close();
+        return;
+      }
+      try {
+        await assertSubscriptionOpen(restaurant);
+      } catch {
+        socket.close();
+        return;
+      }
+
+      const mesa = typeof (request.query as { mesa?: unknown }).mesa === "string"
+        ? (request.query as { mesa: string }).mesa
+        : null;
+      const table = mesa
+        ? await prisma.table.findFirst({
+            where: { qrToken: mesa, restaurantId, active: true },
+            select: { id: true },
+          })
+        : null;
+      const tableId = restaurant.sharedCartEnabled ? (table?.id ?? null) : null;
+
+      socket.on("message", (raw: unknown) => {
+        void handleCartMessage(socket, restaurantId, tableId, raw);
+      });
+      socketManager.addGuest(restaurantId, tableId, socket);
+      socket.send(JSON.stringify({ event: "CONNECTED", data: { restaurantId, tableId } }));
+      if (tableId) {
+        const cart = await readCart(restaurantId, tableId);
+        socket.send(JSON.stringify({ event: "CART_UPDATED", data: { ...cart, opId: null } }));
+      }
+    },
+  );
+}
+
+async function handleCartMessage(
+  socket: { send: (payload: string) => void; readyState?: number },
+  restaurantId: string,
+  tableId: string | null,
+  raw: unknown,
+) {
+  let opId: string | null = null;
+  if (!tableId) {
+    socketManager.send(socket as never, "CART_REJECTED", {
+      error: "Esta mesa não tem carrinho partilhado.",
+      opId,
+      cart: { lines: [] },
+    });
+    return;
+  }
+
+  try {
+    const text = typeof raw === "string" ? raw : Buffer.isBuffer(raw) ? raw.toString() : String(raw);
+    const parsed = cartOpSchema.parse(JSON.parse(text));
+    opId = parsed.opId ?? null;
+    await applyCartOp({ ...parsed, restaurantId, tableId });
+  } catch (error) {
+    const cart = await readCart(restaurantId, tableId).catch(() => ({ lines: [] as never[] }));
+    const message = error instanceof Error && error.message === "ITEM_UNAVAILABLE"
+      ? "Este prato está esgotado."
+      : "Não foi possível atualizar o carrinho.";
+    socketManager.send(socket as never, "CART_REJECTED", { error: message, opId, cart });
+  }
 }

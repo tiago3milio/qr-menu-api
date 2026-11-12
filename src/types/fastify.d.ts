@@ -12,11 +12,13 @@ declare module '@fastify/jwt' {
     payload: {
       role: string;
       restaurantId: string | null;
+      impersonatedBy?: string;
     };
     user: {
       sub: string;
       role: string;
       restaurantId: string | null;
+      impersonatedBy?: string;
     };
   }
 }

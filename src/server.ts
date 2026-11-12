@@ -1,42 +1,36 @@
-import Fastify from "fastify";
-import cors from "@fastify/cors";
-import websocket from "@fastify/websocket";
-import authPlugin from "./plugins/auth.js"
 import { prisma } from "./lib/prisma.js";
-import { restaurantRoutes } from "./modules/restaurants/restaurant.routes.js";
-import { menuRoutes } from "./modules/menu/menu.routes.js";
-import { orderRoutes } from "./modules/orders/orders.routes.js";
-import { authRoutes } from "./modules/auth/auth.routes.js";
+import { buildApp } from "./app.js";
+import { socketManager } from "./lib/websocket.js";
 
-const fastify = Fastify({ logger: true });
+const fastify = await buildApp();
 
-await fastify.register(cors, { origin: true });
-await fastify.register(websocket);
+let closing = false;
 
-//Plugins customizados
-await fastify.register(authPlugin)
+async function shutdown() {
+  if (closing) return;
+  closing = true;
+  socketManager.closeAll();
+  await fastify.close();
+  await prisma.$disconnect();
+  process.exit(0);
+}
 
-// Healthcheck
-fastify.get("/health", async () => {
-  return { status: "ok", timestamp: new Date().toISOString() };
+process.on("SIGTERM", () => {
+  void shutdown();
+});
+process.on("SIGINT", () => {
+  void shutdown();
 });
 
-// Registar Módulos
-await fastify.register(restaurantRoutes, { prefix: "/api" });
-await fastify.register(menuRoutes, { prefix: "/api" });
-await fastify.register(orderRoutes, { prefix: "/api" });
-await fastify.register(authRoutes, { prefix: "/api" });
-
-const start = async () => {
-  try {
-    const port = Number(process.env.PORT) || 3333;
-    await fastify.listen({ port, host: "0.0.0.0" });
-    console.log(`🚀 Servidor a correr em http://localhost:${port}`);
-  } catch (err) {
-    fastify.log.error(err);
-    await prisma.$disconnect();
-    process.exit(1);
+try {
+  const port = Number(process.env.PORT) || 3333;
+  await fastify.listen({ port, host: "0.0.0.0" });
+  console.log(`Servidor a correr em http://localhost:${port}`);
+  if (process.env.NODE_ENV !== "production") {
+    console.log(`Documentação em http://localhost:${port}/docs`);
   }
-};
-
-start();
+} catch (err) {
+  fastify.log.error(err);
+  await prisma.$disconnect();
+  process.exit(1);
+}

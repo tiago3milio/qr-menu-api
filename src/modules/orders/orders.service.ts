@@ -1,73 +1,251 @@
+import { restaurantClosed } from "../../lib/availability.js";
+import { assertSubscriptionOpen } from "../../lib/subscription.js";
+import { categoryIsOpen } from "../../lib/schedule.js";
 import { OrdersRepository, PreparedOrderItem } from "./orders.repository.js";
 import { CreateOrderInput } from "./orders.schema.js";
 import { prisma } from "../../lib/prisma.js";
 import { OrderStatus } from "../../generated/prisma/client.js";
 import { socketManager } from "../../lib/websocket.js";
+import { readCart } from "../carts/cart.service.js";
+
+const NEXT_STATUS: Record<OrderStatus, OrderStatus | null> = {
+  PENDING: "PREPARING",
+  PREPARING: "READY",
+  READY: "DELIVERED",
+  DELIVERED: null,
+};
 
 export class OrdersService {
   constructor(private ordersRepository: OrdersRepository) {}
 
   async createOrder(data: CreateOrderInput) {
-  // 1. Validar se a mesa existe e pertence ao restaurante indicado
-  const table = await prisma.table.findFirst({
-    where: {
-      id: data.tableId,
-      restaurantId: data.restaurantId,
-      active: true,
-    },
-  });
-
-  if (!table) {
-    throw new Error("INVALID_TABLE");
-  }
-
-  // 2. Extrair IDs únicos dos produtos solicitados
-  const menuItemIds = data.items.map((item) => item.menuItemId);
-  const uniqueMenuItemIds = Array.from(new Set(menuItemIds));
-
-  // Buscar informações atuais dos itens no banco para aplicar o snapshot
-  const dbMenuItems = await prisma.menuItem.findMany({
-    where: {
-      id: { in: uniqueMenuItemIds },
-      restaurantId: data.restaurantId,
-      active: true,
-    },
-  });
-
-  if (dbMenuItems.length !== uniqueMenuItemIds.length) {
-    throw new Error("INVALID_MENU_ITEMS");
-  }
-
-  // Map para lookup rápido O(1)
-  const itemsMap = new Map(dbMenuItems.map((item) => [item.id, item]));
-
-  let totalAmount = 0;
-  const preparedItems: PreparedOrderItem[] = [];
-
-  // 3. Montar itens com snapshot de preço/nome e calcular total
-  for (const item of data.items) {
-    const dbItem = itemsMap.get(item.menuItemId)!;
-    const unitPrice = Number(dbItem.price);
-    totalAmount += unitPrice * item.quantity;
-
-    preparedItems.push({
-      menuItemId: dbItem.id,
-      name: dbItem.name,
-      unitPrice,
-      quantity: item.quantity,
-      notes: item.notes,
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { slug: data.slug },
+      select: {
+        id: true,
+        suspended: true,
+        archivedAt: true,
+        timezone: true,
+        sharedCartEnabled: true,
+        smartCategoriesEnabled: true,
+        subscriptionStatus: true,
+        pastDueAt: true,
+      },
     });
+
+    if (!restaurant || restaurantClosed(restaurant)) {
+      throw new Error("RESTAURANT_UNAVAILABLE");
+    }
+
+    await assertSubscriptionOpen(restaurant);
+
+    const table = await prisma.table.findFirst({
+      where: {
+        restaurantId: restaurant.id,
+        number: data.tableNumber,
+        active: true,
+        ...(data.qrToken ? { qrToken: data.qrToken } : {}),
+      },
+    });
+
+    if (!table) {
+      throw new Error("INVALID_TABLE");
+    }
+
+    if (data.qrToken) {
+      if (!restaurant.sharedCartEnabled) throw new Error("SHARED_CART_DISABLED");
+      return this.checkoutSharedCart(restaurant, table.id, data.notes);
+    }
+
+    const requested = data.items ?? [];
+    const restaurantId = restaurant.id;
+    const menuItemIds = requested.map((item) => item.menuItemId);
+    const uniqueMenuItemIds = Array.from(new Set(menuItemIds));
+
+    const dbMenuItems = await prisma.menuItem.findMany({
+      where: {
+        id: { in: uniqueMenuItemIds },
+        restaurantId,
+        active: true,
+        soldOut: false,
+        OR: [{ stockCount: null }, { stockCount: { gt: 0 } }],
+        category: { active: true, soldOut: false },
+      },
+      include: {
+        category: { select: { availableFrom: true, availableUntil: true } },
+      },
+    });
+
+    if (dbMenuItems.length !== uniqueMenuItemIds.length) {
+      throw new Error("INVALID_MENU_ITEMS");
+    }
+
+    if (
+      restaurant.smartCategoriesEnabled &&
+      dbMenuItems.some(
+        (item) => !categoryIsOpen(item.category.availableFrom, item.category.availableUntil, new Date(), restaurant.timezone),
+      )
+    ) {
+      throw new Error("CATEGORY_CLOSED");
+    }
+
+    const itemsMap = new Map(dbMenuItems.map((item) => [item.id, item]));
+    let totalAmount = 0;
+    const preparedItems: PreparedOrderItem[] = [];
+
+    for (const item of requested) {
+      const dbItem = itemsMap.get(item.menuItemId)!;
+      if (dbItem.stockCount != null && item.quantity > dbItem.stockCount) {
+        throw new Error("INVALID_MENU_ITEMS");
+      }
+      const unitPrice = Number(dbItem.price);
+      totalAmount += unitPrice * item.quantity;
+      preparedItems.push({
+        menuItemId: dbItem.id,
+        name: dbItem.name,
+        unitPrice,
+        quantity: item.quantity,
+        notes: item.notes,
+        trackStock: dbItem.stockCount != null,
+      });
+    }
+
+    const newOrder = await this.ordersRepository.createOrderWithItems(
+      { restaurantId, tableId: table.id, notes: data.notes },
+      preparedItems,
+      totalAmount,
+    );
+
+    socketManager.notifyNewOrder(restaurantId, newOrder);
+    if (preparedItems.some((item) => item.trackStock)) {
+      socketManager.notifyMenuUpdated(restaurantId);
+    }
+    return newOrder;
   }
 
-  const newOrder = await this.ordersRepository.createOrderWithItems(
-    data,
-    preparedItems,
-    totalAmount,
-  );
+  private async checkoutSharedCart(
+    restaurant: { id: string; timezone: string; smartCategoriesEnabled: boolean },
+    tableId: string,
+    notes?: string,
+  ) {
+    const order = await prisma.$transaction(async (tx) => {
+      const carts = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM table_carts
+        WHERE restaurant_id = ${restaurant.id} AND table_id = ${tableId}
+        FOR UPDATE
+      `;
+      const cart = carts[0];
+      if (!cart) throw new Error("CART_EMPTY");
 
-  socketManager.notifyNewOrder(data.restaurantId, newOrder);
-  return newOrder;
-}
+      const lines = await tx.tableCartLine.findMany({
+        where: { cartId: cart.id },
+        include: {
+          menuItem: {
+            include: {
+              category: {
+                select: {
+                  restaurantId: true,
+                  active: true,
+                  soldOut: true,
+                  availableFrom: true,
+                  availableUntil: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const usable = lines.filter((line) => {
+        const item = line.menuItem;
+        if (item.restaurantId !== restaurant.id || item.category.restaurantId !== restaurant.id) return false;
+        if (!item.active || !item.category.active || item.soldOut || item.category.soldOut || item.stockCount === 0) return false;
+        if (item.stockCount != null && line.quantity > item.stockCount) return false;
+        if (!restaurant.smartCategoriesEnabled) return true;
+        return categoryIsOpen(item.category.availableFrom, item.category.availableUntil, new Date(), restaurant.timezone);
+      });
+
+      if (usable.length === 0) {
+        throw new Error(lines.length === 0 ? "CART_EMPTY" : "INVALID_MENU_ITEMS");
+      }
+
+      let totalAmount = 0;
+      const preparedItems: PreparedOrderItem[] = usable.map((line) => {
+        const unitPrice = Number(line.menuItem.price);
+        totalAmount += unitPrice * line.quantity;
+        return {
+          menuItemId: line.menuItem.id,
+          name: line.menuItem.name,
+          unitPrice,
+          quantity: line.quantity,
+          notes: line.notes ?? undefined,
+          trackStock: line.menuItem.stockCount != null,
+        };
+      });
+
+      for (const item of preparedItems) {
+        if (!item.trackStock) continue;
+        const updated = await tx.menuItem.update({
+          where: { id: item.menuItemId },
+          data: { stockCount: { decrement: item.quantity } },
+        });
+        if (updated.restaurantId !== restaurant.id) throw new Error("INVALID_MENU_ITEMS");
+        if (updated.stockCount != null && updated.stockCount < 0) throw new Error("INVALID_MENU_ITEMS");
+        if (updated.stockCount === 0) {
+          await tx.menuItem.update({ where: { id: item.menuItemId }, data: { soldOut: true } });
+        }
+      }
+
+      const created = await tx.order.create({
+        data: {
+          restaurantId: restaurant.id,
+          tableId,
+          notes,
+          totalAmount,
+          status: "PENDING",
+          items: {
+            createMany: {
+              data: preparedItems.map(({ trackStock: _trackStock, ...item }) => item),
+            },
+          },
+        },
+        include: {
+          items: true,
+          table: { select: { number: true } },
+        },
+      });
+
+      await tx.tableCartLine.deleteMany({ where: { id: { in: usable.map((line) => line.id) } } });
+      return { created, tracked: preparedItems.some((item) => item.trackStock) };
+    });
+
+    socketManager.notifyNewOrder(restaurant.id, order.created);
+    const snapshot = await readCart(restaurant.id, tableId);
+    socketManager.notifyCart(restaurant.id, tableId, { ...snapshot, opId: null });
+    if (order.tracked) socketManager.notifyMenuUpdated(restaurant.id);
+    return order.created;
+  }
+
+  async getPublicOrder(publicToken: string) {
+    const order = await this.ordersRepository.findByPublicToken(publicToken);
+
+    if (!order || restaurantClosed(order.restaurant)) {
+      throw new Error("ORDER_NOT_FOUND");
+    }
+
+    const { restaurant: _restaurant, ...visible } = order;
+    return visible;
+  }
+
+  async getOrder(orderId: string, restaurantId: string) {
+    const order = await this.ordersRepository.findOrderById(orderId, restaurantId);
+
+    if (!order) {
+      throw new Error("ORDER_NOT_FOUND");
+    }
+
+    return order;
+  }
 
   async listRestaurantOrders(restaurantId: string, status?: OrderStatus) {
     return this.ordersRepository.findOrdersByRestaurant(restaurantId, status);
@@ -75,36 +253,29 @@ export class OrdersService {
 
   async updateStatus(
     orderId: string,
-    status: OrderStatus,
-    userRestaurantId?: string,
+    nextStatus: OrderStatus,
+    restaurantId: string,
+    currentStatus: OrderStatus,
   ) {
-    const order = await this.ordersRepository.findOrderById(
-      orderId,
-      userRestaurantId,
-    );
-
-    if (!order) {
-      throw new Error("ORDER_NOT_FOUND");
-    }
-
-    // Se não for SUPER_ADMIN, valida se o pedido pertence ao restaurante do utilizador
-    if (userRestaurantId && order.restaurantId !== userRestaurantId) {
-      throw new Error("ORDER_NOT_FOUND"); // Ocultamos a existência por razões de segurança
+    if (NEXT_STATUS[currentStatus] !== nextStatus) {
+      throw new Error("INVALID_STATUS_TRANSITION");
     }
 
     const updatedOrder = await this.ordersRepository.updateOrderStatus(
       orderId,
-      status,
+      restaurantId,
+      currentStatus,
+      nextStatus,
     );
 
-    // Notifica a sala da cozinha em tempo real via WebSocket
-    socketManager.notifyStatusUpdate(order.restaurantId, {
-      event: "ORDER_STATUS_UPDATED",
-      payload: {
-        orderId: updatedOrder.id,
-        status: updatedOrder.status,
-        updatedAt: updatedOrder.updatedAt,
-      },
+    if (!updatedOrder) {
+      throw new Error("ORDER_NOT_FOUND");
+    }
+
+    socketManager.notifyStatusUpdate(restaurantId, {
+      orderId: updatedOrder.id,
+      status: updatedOrder.status,
+      updatedAt: updatedOrder.updatedAt,
     });
 
     return updatedOrder;

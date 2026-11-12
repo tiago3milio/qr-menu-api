@@ -1,5 +1,6 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { loginSchema, registerUserSchema } from './auth.schema.js';
+import { forgotPasswordSchema, inviteUserSchema, loginSchema, memberParamsSchema, registerUserSchema, resetPasswordSchema, updateMemberSchema } from './auth.schema.js';
+import { restaurantIdForWrite } from '../../lib/tenant.js';
 import { AuthRepository } from './auth.repository.js';
 import { AuthService } from './auth.service.js';
 
@@ -41,6 +42,70 @@ export class AuthController {
     } catch (error: any) {
       if (error.message === 'INVALID_CREDENTIALS') {
         return reply.status(401).send({ error: 'Email ou password incorretos.' });
+      }
+      throw error;
+    }
+  }
+
+  async invite(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const body = inviteUserSchema.parse(request.body);
+      const restaurantId = restaurantIdForWrite(request.user, body.restaurantId);
+      const user = await service.invite(restaurantId, body);
+      return reply.status(201).send(user);
+    } catch (error: any) {
+      if (error.message === 'EMAIL_ALREADY_EXISTS') {
+        return reply.status(409).send({ error: 'Já existe um utilizador registado com este email.' });
+      }
+      throw error;
+    }
+  }
+
+  async listTeam(request: FastifyRequest, reply: FastifyReply) {
+    const restaurantId = restaurantIdForWrite(request.user);
+    const team = await service.listTeam(restaurantId);
+    return reply.send(team);
+  }
+
+  async updateMember(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const { userId } = memberParamsSchema.parse(request.params);
+      const { active } = updateMemberSchema.parse(request.body);
+      const restaurantId = restaurantIdForWrite(request.user);
+      const member = await service.setMemberActive(
+        request.user.sub,
+        restaurantId,
+        userId,
+        active,
+      );
+      return reply.send(member);
+    } catch (error: any) {
+      if (error.message === 'MEMBER_NOT_FOUND') {
+        return reply.status(404).send({ error: 'Membro não encontrado neste restaurante.' });
+      }
+      if (error.message === 'CANNOT_DEACTIVATE_SELF') {
+        return reply.status(403).send({ error: 'Não pode desativar a própria conta.' });
+      }
+      throw error;
+    }
+  }
+
+  async forgotPassword(request: FastifyRequest, reply: FastifyReply) {
+    const body = forgotPasswordSchema.parse(request.body);
+    await service.requestPasswordReset(body);
+    return reply.send({
+      message: 'Se existir uma conta ativa com este email, enviámos as instruções.',
+    });
+  }
+
+  async resetPassword(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const body = resetPasswordSchema.parse(request.body);
+      await service.resetPassword(body);
+      return reply.send({ message: 'Password atualizada. Já pode entrar com a nova password.' });
+    } catch (error: any) {
+      if (error.message === 'RESET_CODE_INVALID') {
+        return reply.status(400).send({ error: 'O código é inválido, expirou ou já foi usado.' });
       }
       throw error;
     }

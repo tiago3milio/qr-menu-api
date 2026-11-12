@@ -2,6 +2,7 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import {
   createOrderSchema,
+  publicOrderParamsSchema,
   updateOrderStatusSchema,
   listOrdersParamsSchema,
   listOrdersQuerySchema,
@@ -21,21 +22,39 @@ export class OrdersController {
       return reply.status(201).send(order);
     } catch (error) {
       if (error instanceof ZodError) {
-        return reply.status(400).send({
-          error: "Dados do pedido inválidos.",
-          details: error.format(),
-        });
+        throw error;
       }
       if (error instanceof Error && error.message === "INVALID_TABLE") {
         return reply.status(400).send({
           error:
-            "A mesa informada não existe ou não pertence a este restaurante.",
+            "A mesa indicada não existe, está inativa ou não pertence a este restaurante.",
         });
+      }
+      if (error instanceof Error && error.message === "RESTAURANT_UNAVAILABLE") {
+        return reply
+          .status(404)
+          .send({ error: "Restaurante inválido ou suspenso." });
       }
       if (error instanceof Error && error.message === "INVALID_MENU_ITEMS") {
         return reply.status(400).send({
           error: "Um ou mais itens do pedido são inválidos ou estão inativos.",
         });
+      }
+      throw error;
+    }
+  }
+
+  async getPublicOrder(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const { publicToken } = publicOrderParamsSchema.parse(request.params);
+      const order = await service.getPublicOrder(publicToken);
+      return reply.send(order);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        throw error;
+      }
+      if (error instanceof Error && error.message === "ORDER_NOT_FOUND") {
+        return reply.status(404).send({ error: "Pedido não encontrado." });
       }
       throw error;
     }
@@ -49,7 +68,7 @@ export class OrdersController {
 
       // Trava Multi-Tenant: Garantir que utilizadores não SUPER_ADMIN só acedem ao seu restaurante
       const user = request.user;
-      if (user.role !== "SUPER_ADMIN" && user.restaurantId !== restaurantId) {
+      if (user.restaurantId !== restaurantId) {
         return reply
           .status(403)
           .send({ error: "Acesso negado aos pedidos deste restaurante." });
@@ -59,10 +78,7 @@ export class OrdersController {
       return reply.send(orders);
     } catch (error) {
       if (error instanceof ZodError) {
-        return reply.status(400).send({
-          error: "Parâmetros de pesquisa inválidos.",
-          details: error.format(),
-        });
+        throw error;
       }
       throw error;
     }
@@ -76,23 +92,60 @@ export class OrdersController {
 
       // Passar o restaurantId do JWT para o service isolar a busca na base de dados
       const user = request.user;
-      const userRestaurantId =
-        user.role === "SUPER_ADMIN"
-          ? undefined
-          : (user.restaurantId ?? undefined);
+      if (!user.restaurantId) {
+        return reply
+          .status(403)
+          .send({ error: "Acesso negado aos pedidos deste restaurante." });
+      }
 
+      const existing = await service.getOrder(orderId, user.restaurantId);
       const updatedOrder = await service.updateStatus(
         orderId,
         status,
-        userRestaurantId,
+        user.restaurantId,
+        existing.status,
       );
 
       return reply.send(updatedOrder);
     } catch (error) {
       if (error instanceof ZodError) {
+        throw error;
+      }
+      if (error instanceof Error && error.message === "ORDER_NOT_FOUND") {
+        return reply.status(404).send({
+          error: "Pedido não encontrado ou não pertence ao seu restaurante.",
+        });
+      }
+      if (error instanceof Error && error.message === "INVALID_STATUS_TRANSITION") {
+        return reply.status(409).send({
+          error:
+            "Transição de estado inválida. A sequência é pending, preparing, ready e delivered.",
+        });
+      }
+      throw error;
+    }
+  }
+
+  async getOrder(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const { orderId } = updateOrderStatusParamsSchema.parse(request.params);
+      const user = request.user;
+      if (!user.restaurantId) {
+        return reply
+          .status(403)
+          .send({ error: "Acesso negado aos pedidos deste restaurante." });
+      }
+
+      const order = await service.getOrder(orderId, user.restaurantId);
+      return reply.send(order);
+    } catch (error) {
+      if (error instanceof ZodError) {
         return reply.status(400).send({
-          error: "Dados inválidos para alteração de estado.",
-          details: error.format(),
+          error: "Dados inválidos.",
+          details: error.issues.map((issue) => ({
+            path: issue.path.map(String).join("."),
+            message: issue.message,
+          })),
         });
       }
       if (error instanceof Error && error.message === "ORDER_NOT_FOUND") {
