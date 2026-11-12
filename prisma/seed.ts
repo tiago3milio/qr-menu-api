@@ -24,8 +24,8 @@ async function seedSuperAdmin() {
     return;
   }
 
-  if (password.length < 6) {
-    throw new Error("SUPER_ADMIN_PASSWORD deve ter pelo menos 6 caracteres.");
+  if (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    throw new Error("SUPER_ADMIN_PASSWORD deve ter pelo menos 10 caracteres, com letra e número.");
   }
 
   const existing = await prisma.user.findUnique({ where: { email } });

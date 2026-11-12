@@ -1,6 +1,7 @@
 import "dotenv/config";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import websocket from "@fastify/websocket";
@@ -25,11 +26,25 @@ export async function buildApp(options?: { logger?: boolean }): Promise<FastifyI
   }
 
   const fastify = Fastify({
-    logger: options?.logger ?? true,
+    logger:
+      options?.logger === false
+        ? false
+        : {
+            level: "info",
+            redact: {
+              paths: ["req.headers.authorization", "req.headers.cookie", "req.headers.sec-websocket-protocol"],
+              censor: "[redacted]",
+            },
+          },
     trustProxy: true,
   });
   fastify.setValidatorCompiler(validatorCompiler);
 
+  await fastify.register(helmet, {
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  });
   await fastify.register(cors, {
     origin: corsOrigin.split(",").map((origin) => origin.trim()).filter(Boolean),
     methods: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"],

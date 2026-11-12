@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { AuthController } from "./auth.controller.js";
 import { authorize } from "../../middlewares/checkRole.js";
+import { eraseAccount, exportAccount } from "../../lib/privacy.js";
 import {
   forgotPasswordSchema,
   inviteUserSchema,
@@ -20,11 +21,18 @@ const authLimit = {
   },
 };
 
+const registerLimit = {
+  rateLimit: {
+    max: 5,
+    timeWindow: "1 minute",
+  },
+};
+
 export async function authRoutes(fastify: FastifyInstance) {
   fastify.post(
     "/auth/register",
     {
-      config: authLimit,
+      config: registerLimit,
       schema: {
         tags: ["Auth"],
         summary: "Registar gestor do restaurante",
@@ -132,16 +140,50 @@ export async function authRoutes(fastify: FastifyInstance) {
   fastify.get(
     "/auth/me",
     {
-      onRequest: [fastify.authenticate],
+      onRequest: authorize(["ADMIN", "SUPER_ADMIN"]),
       schema: {
         tags: ["Auth"],
         summary: "Ler a sessão atual",
-        description: "Requer JWT. Devolve sub, role e restaurantId do token.",
+        description: "Requer JWT. Confirma a conta na base e devolve sub, role e restaurantId.",
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => ({
+      sub: request.user.sub,
+      role: request.user.role,
+      restaurantId: request.user.restaurantId,
+    }),
+  );
+
+  fastify.get(
+    "/account/export",
+    {
+      onRequest: authorize(["ADMIN", "SUPER_ADMIN"]),
+      schema: {
+        tags: ["Auth"],
+        summary: "Exportar os dados da conta",
+        description: "Requer JWT. Devolve os dados pessoais da conta autenticada, sem a password.",
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => exportAccount(request.user.sub),
+  );
+
+  fastify.delete(
+    "/account",
+    {
+      onRequest: authorize(["ADMIN", "SUPER_ADMIN"]),
+      schema: {
+        tags: ["Auth"],
+        summary: "Apagar a conta",
+        description:
+          "Requer JWT de ADMIN. Desativa a conta, anonimiza nome e email e invalida a password. Não apaga pedidos do restaurante. A conta de super-admin não se apaga por aqui.",
         security: [{ bearerAuth: [] }],
       },
     },
     async (request) => {
-      return request.user;
+      await eraseAccount(request.user.sub);
+      return { erased: true };
     },
   );
 }

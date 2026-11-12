@@ -8,7 +8,7 @@
     "seed": "tsx prisma/seed.ts",
     "seed:super-admin": "tsx prisma/seed.ts",
     "db:deploy": "prisma migrate deploy",
-    "test": "tsx --test test/flow.test.ts",
+    "test": "tsx --test test/flow.test.ts test/security.test.ts",
     "build": "prisma generate && tsc",
     "start": "node dist/server.js"
   },
@@ -18,6 +18,7 @@
   "type": "module",
   "dependencies": {
     "@fastify/cors": "^11.3.0",
+    "@fastify/helmet": "^13.2.0",
     "@fastify/jwt": "^10.2.2",
     "@fastify/multipart": "^10.1.6",
     "@fastify/rate-limit": "^11.2.1",

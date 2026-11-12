@@ -54,7 +54,7 @@ test("QR, pedido até entregue, evento no socket e gestor com CRUD do menu", asy
   const slug = `flow-${stamp}`;
   const ownerEmail = `owner-${stamp}@example.com`;
   const staffEmail = `staff-${stamp}@example.com`;
-  const password = "secret1";
+  const password = "secret1234";
 
   const json = async (path: string, init?: RequestInit) => {
     const response = await fetch(`${base}${path}`, {
@@ -272,7 +272,7 @@ test("ementa pública fechada sem subscrição ativa", async () => {
   const stamp = Date.now().toString();
   const slug = `fechado-${stamp}`;
   const email = `fechado-${stamp}@example.com`;
-  const password = "secret1";
+  const password = "secret1234";
 
   const json = async (path: string, init?: RequestInit) => {
     const response = await fetch(`${base}${path}`, {

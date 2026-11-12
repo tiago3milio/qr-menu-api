@@ -18,6 +18,19 @@ import {
 } from "./orders.schema.js";
 
 const controller = new OrdersController();
+const cartHits = new WeakMap<object, number[]>();
+
+function allowCartMessage(socket: object) {
+  const now = Date.now();
+  const recent = (cartHits.get(socket) ?? []).filter((stamp) => now - stamp < 10_000);
+  if (recent.length >= 30) {
+    cartHits.set(socket, recent);
+    return false;
+  }
+  recent.push(now);
+  cartHits.set(socket, recent);
+  return true;
+}
 
 export async function orderRoutes(fastify: FastifyInstance) {
   // --- Rota Pública (Mesa do Cliente) ---
@@ -211,6 +224,14 @@ export async function orderRoutes(fastify: FastifyInstance) {
       const tableId = restaurant.sharedCartEnabled ? (table?.id ?? null) : null;
 
       socket.on("message", (raw: unknown) => {
+        if (!allowCartMessage(socket)) {
+          socketManager.send(socket as never, "CART_REJECTED", {
+            error: "Demasiadas atualizações. Espera um momento.",
+            opId: null,
+            cart: { lines: [] },
+          });
+          return;
+        }
         void handleCartMessage(socket, restaurantId, tableId, raw);
       });
       socketManager.addGuest(restaurantId, tableId, socket);

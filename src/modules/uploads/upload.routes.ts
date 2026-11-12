@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authorize } from "../../middlewares/checkRole.js";
-import { assertImageType, uploadImage } from "../../lib/images.js";
+import { assertImageBytes, assertImageType, uploadImage } from "../../lib/images.js";
 
 const uploadQuerySchema = z.object({
   kind: z.enum(["logo", "dish"], { error: "Indica kind=logo ou kind=dish." }),
@@ -52,6 +52,7 @@ export async function uploadRoutes(fastify: FastifyInstance) {
       if (buffer.length === 0) {
         return reply.status(400).send({ error: "O ficheiro está vazio." });
       }
+      assertImageBytes(buffer);
 
       const scope = request.user.restaurantId ?? `accounts/${request.user.sub}`;
       const url = await uploadImage(buffer, `qr-menu/${scope}/${kind}`);

@@ -1,9 +1,15 @@
 import { z } from "zod";
 
+export const passwordSchema = z
+  .string()
+  .min(10, "A password deve ter pelo menos 10 caracteres.")
+  .regex(/[A-Za-z]/, "A password deve incluir uma letra.")
+  .regex(/\d/, "A password deve incluir um número.");
+
 export const registerUserSchema = z.object({
   name: z.string().min(2, "O nome deve ter pelo menos 2 caracteres."),
   email: z.email("Email inválido."),
-  password: z.string().min(6, "A password deve ter pelo menos 6 caracteres."),
+  password: passwordSchema,
 });
 
 export const inviteUserSchema = z.object({
@@ -32,7 +38,7 @@ export const forgotPasswordSchema = z.object({
 export const resetPasswordSchema = z.object({
   email: z.email("Email inválido."),
   code: z.string().regex(/^\d{6}$/, "O código tem 6 dígitos."),
-  password: z.string().min(6, "A password deve ter pelo menos 6 caracteres."),
+  password: passwordSchema,
 });
 
 export type RegisterUserInput = z.infer<typeof registerUserSchema>;
