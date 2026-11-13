@@ -204,8 +204,22 @@ model Order {
   restaurant Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   table      Table       @relation(fields: [tableId], references: [id])
   items      OrderItem[]
+  review     OrderReview?
 
   @@map("orders")
+}
+
+model OrderReview {
+  id        String   @id @default(uuid())
+  orderId   String   @unique @map("order_id")
+  food      Int
+  service   Int
+  venue     Int
+  createdAt DateTime @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_reviews")
 }
 
 model OrderItem {

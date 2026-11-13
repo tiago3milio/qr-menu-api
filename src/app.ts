@@ -167,6 +167,14 @@ export async function buildApp(options?: { logger?: boolean }): Promise<FastifyI
         statusCode: 404,
         error: "Restaurante não encontrado.",
       },
+      ORDER_NOT_DELIVERED: {
+        statusCode: 409,
+        error: "A avaliação abre quando o pedido está entregue.",
+      },
+      REVIEW_EXISTS: {
+        statusCode: 409,
+        error: "Este pedido já foi avaliado.",
+      },
       SUBSCRIPTION_INACTIVE: {
         statusCode: 403,
         error: "Esta casa ainda não está aberta ao público.",

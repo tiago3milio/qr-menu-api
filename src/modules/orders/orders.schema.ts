@@ -28,6 +28,12 @@ export const publicOrderParamsSchema = z.object({
   publicToken: z.uuid("Token do pedido inválido."),
 });
 
+const score = z.number().int().min(1, "A nota vai de 1 a 5.").max(5, "A nota vai de 1 a 5.");
+
+export const orderReviewSchema = z.object({
+  atendimento: score,
+});
+
 // Atualização de estado do pedido (Cozinha/Atendimento)
 export const updateOrderStatusSchema = z.object({
   status: z.enum(["PENDING", "PREPARING", "READY", "DELIVERED"]),

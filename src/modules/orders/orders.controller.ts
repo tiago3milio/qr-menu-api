@@ -2,6 +2,7 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import {
   createOrderSchema,
+  orderReviewSchema,
   publicOrderParamsSchema,
   updateOrderStatusSchema,
   listOrdersParamsSchema,
@@ -58,6 +59,13 @@ export class OrdersController {
       }
       throw error;
     }
+  }
+
+  async reviewPublicOrder(request: FastifyRequest, reply: FastifyReply) {
+    const { publicToken } = publicOrderParamsSchema.parse(request.params);
+    const scores = orderReviewSchema.parse(request.body);
+    const order = await service.reviewPublicOrder(publicToken, scores);
+    return reply.status(201).send(order);
   }
 
   async listOrders(request: FastifyRequest, reply: FastifyReply) {

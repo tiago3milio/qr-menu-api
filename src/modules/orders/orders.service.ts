@@ -233,8 +233,30 @@ export class OrdersService {
       throw new Error("ORDER_NOT_FOUND");
     }
 
-    const { restaurant: _restaurant, ...visible } = order;
-    return visible;
+    const { restaurant: _restaurant, review, ...visible } = order;
+    return {
+      ...visible,
+      review: review ? { atendimento: review.service } : null,
+    };
+  }
+
+  async reviewPublicOrder(
+    publicToken: string,
+    scores: { atendimento: number },
+  ) {
+    const order = await this.ordersRepository.findByPublicToken(publicToken);
+    if (!order || restaurantClosed(order.restaurant)) throw new Error("ORDER_NOT_FOUND");
+    if (order.status !== "DELIVERED") throw new Error("ORDER_NOT_DELIVERED");
+    if (order.review) throw new Error("REVIEW_EXISTS");
+    await prisma.orderReview.create({
+      data: {
+        orderId: order.id,
+        food: scores.atendimento,
+        service: scores.atendimento,
+        venue: scores.atendimento,
+      },
+    });
+    return this.getPublicOrder(publicToken);
   }
 
   async getOrder(orderId: string, restaurantId: string) {

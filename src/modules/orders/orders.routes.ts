@@ -10,6 +10,7 @@ import { applyCartOp, readCart } from "../carts/cart.service.js";
 import { cartOpSchema } from "../carts/cart.schema.js";
 import {
   createOrderSchema,
+  orderReviewSchema,
   publicOrderParamsSchema,
   listOrdersParamsSchema,
   listOrdersQuerySchema,
@@ -66,6 +67,27 @@ export async function orderRoutes(fastify: FastifyInstance) {
       },
     },
     controller.getPublicOrder.bind(controller),
+  );
+
+  fastify.post(
+    "/public/orders/:publicToken/review",
+    {
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "1 minute",
+        },
+      },
+      schema: {
+        tags: ["Orders"],
+        summary: "Avaliar um pedido entregue",
+        description:
+          "Rota pública. Só aceita a avaliação quando o pedido está DELIVERED e ainda não foi avaliado. A nota do atendimento vai de 1 a 5.",
+        params: publicOrderParamsSchema,
+        body: orderReviewSchema,
+      },
+    },
+    controller.reviewPublicOrder.bind(controller),
   );
 
   // --- Rotas Privadas (Gestão / Cozinha) ---

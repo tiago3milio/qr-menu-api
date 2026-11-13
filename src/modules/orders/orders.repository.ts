@@ -84,6 +84,9 @@ export class OrdersRepository {
             notes: true,
           },
         },
+        review: {
+          select: { food: true, service: true, venue: true },
+        },
       },
     });
   }
