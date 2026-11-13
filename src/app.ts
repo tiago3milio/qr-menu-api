@@ -35,6 +35,23 @@ function readableValidation(error: unknown): string | null {
   return null;
 }
 
+function isDevOriginAllowed(origin: string | undefined, configured: string[]): boolean {
+  if (!origin || configured.includes(origin)) return true;
+  if (process.env.NODE_ENV === "production") return false;
+  try {
+    const host = new URL(origin).hostname;
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function buildApp(options?: { logger?: boolean }): Promise<FastifyInstance> {
   const corsOrigin = process.env.CORS_ORIGIN?.trim();
   if (!corsOrigin) {
@@ -61,8 +78,11 @@ export async function buildApp(options?: { logger?: boolean }): Promise<FastifyI
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: { policy: "cross-origin" },
   });
+  const configuredOrigins = corsOrigin.split(",").map((origin) => origin.trim()).filter(Boolean);
   await fastify.register(cors, {
-    origin: corsOrigin.split(",").map((origin) => origin.trim()).filter(Boolean),
+    origin: (origin, callback) => {
+      callback(null, isDevOriginAllowed(origin, configuredOrigins));
+    },
     methods: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"],
   });
   await fastify.register(rateLimit, { global: false });

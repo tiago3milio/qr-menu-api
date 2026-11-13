@@ -52,9 +52,14 @@ export class OrdersService {
       throw new Error("INVALID_TABLE");
     }
 
-    if (data.qrToken) {
-      if (!restaurant.sharedCartEnabled) throw new Error("SHARED_CART_DISABLED");
-      return this.checkoutSharedCart(restaurant, table.id, data.notes);
+    if (data.qrToken && restaurant.sharedCartEnabled) {
+      try {
+        return await this.checkoutSharedCart(restaurant, table.id, data.notes);
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "CART_EMPTY" || !(data.items?.length)) throw error;
+      }
+    } else if (data.qrToken) {
+      throw new Error("SHARED_CART_DISABLED");
     }
 
     const requested = data.items ?? [];
