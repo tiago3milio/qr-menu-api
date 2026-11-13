@@ -72,12 +72,12 @@ export async function orderRoutes(fastify: FastifyInstance) {
   fastify.get(
     "/restaurants/:restaurantId/orders",
     {
-      onRequest: authorize(["ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN"]),
       schema: {
         tags: ["Orders"],
         summary: "Listar pedidos do dia",
         description:
-          "Requer JWT de ADMIN, limitado ao restaurante do token. Devolve só os pedidos criados desde a meia-noite local do servidor. O restaurantId do caminho tem de ser o do token. O filtro status continua disponível. SUPER_ADMIN não opera pedidos do dia a dia.",
+          "Requer JWT de ADMIN ou KITCHEN, limitado ao restaurante do token. Devolve só os pedidos criados desde a meia-noite local do servidor. O restaurantId do caminho tem de ser o do token. O filtro status continua disponível. SUPER_ADMIN não opera pedidos do dia a dia.",
         security: [{ bearerAuth: [] }],
         params: listOrdersParamsSchema,
         querystring: listOrdersQuerySchema,
@@ -89,12 +89,12 @@ export async function orderRoutes(fastify: FastifyInstance) {
   fastify.get(
     "/orders/:orderId",
     {
-      onRequest: authorize(["ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN"]),
       schema: {
         tags: ["Orders"],
         summary: "Ler um pedido",
         description:
-          "Requer JWT de ADMIN, limitado ao restaurante do token. O pedido tem de pertencer ao restaurante do token.",
+          "Requer JWT de ADMIN ou KITCHEN, limitado ao restaurante do token. O pedido tem de pertencer ao restaurante do token.",
         security: [{ bearerAuth: [] }],
         params: updateOrderStatusParamsSchema,
       },
@@ -105,12 +105,12 @@ export async function orderRoutes(fastify: FastifyInstance) {
   fastify.patch(
     "/orders/:orderId/status",
     {
-      onRequest: authorize(["ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN"]),
       schema: {
         tags: ["Orders"],
         summary: "Alterar o estado do pedido",
         description:
-          "Requer JWT de ADMIN, limitado ao restaurante do token. O pedido tem de pertencer ao restaurante do token. Só avança um passo: pending, preparing, ready, delivered. Saltar estado devolve 409.",
+          "Requer JWT de ADMIN ou KITCHEN, limitado ao restaurante do token. O pedido tem de pertencer ao restaurante do token. Só avança um passo: pending, preparing, ready, delivered. Saltar estado devolve 409.",
         security: [{ bearerAuth: [] }],
         params: updateOrderStatusParamsSchema,
         body: updateOrderStatusSchema,
@@ -124,12 +124,12 @@ export async function orderRoutes(fastify: FastifyInstance) {
     "/ws/kitchen/:restaurantId",
     {
       websocket: true,
-      onRequest: authorize(["ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN"]),
       schema: {
         tags: ["Orders"],
         summary: "Canal em tempo real da cozinha",
         description:
-          "WebSocket. Requer JWT de ADMIN no header Authorization ou no subprotocolo Sec-WebSocket-Protocol com o valor bearer.<token>. O servidor devolve esse mesmo subprotocolo no handshake. O restaurantId tem de ser o do token. Eventos: CONNECTED, NEW_ORDER, ORDER_STATUS_UPDATED, MENU_UPDATED, ERROR.",
+          "WebSocket. Requer JWT de ADMIN ou KITCHEN no header Authorization ou no subprotocolo Sec-WebSocket-Protocol com o valor bearer.<token>. O servidor devolve esse mesmo subprotocolo no handshake. O restaurantId tem de ser o do token. Eventos: CONNECTED, NEW_ORDER, ORDER_STATUS_UPDATED, MENU_UPDATED, ERROR.",
         security: [{ bearerAuth: [] }],
         params: listOrdersParamsSchema,
       },

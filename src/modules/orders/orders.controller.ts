@@ -141,11 +141,7 @@ export class OrdersController {
     } catch (error) {
       if (error instanceof ZodError) {
         return reply.status(400).send({
-          error: "Dados inválidos.",
-          details: error.issues.map((issue) => ({
-            path: issue.path.map(String).join("."),
-            message: issue.message,
-          })),
+          error: error.issues[0]?.message ?? "Dados inválidos.",
         });
       }
       if (error instanceof Error && error.message === "ORDER_NOT_FOUND") {

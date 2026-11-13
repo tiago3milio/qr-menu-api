@@ -24,7 +24,7 @@ export async function menuRoutes(fastify: FastifyInstance) {
         tags: ["Menu"],
         summary: "Ler o menu público pelo slug",
         description:
-          "Rota pública usada pelo QR /m/{slug}. Devolve a identidade do restaurante e as categorias ativas. Itens inativos ficam de fora. Itens esgotados aparecem com soldOut e as marcas vegan e sem glúten. Restaurante suspenso devolve 404.",
+          "Rota pública usada pelo QR /m/{slug}. Devolve a identidade do restaurante e as categorias ativas, mesmo sem subscrição. ordering indica se a casa aceita pedidos. Itens inativos ficam de fora. Itens esgotados aparecem com soldOut. Restaurante suspenso ou arquivado devolve 404.",
         params: menuSlugParamsSchema,
       },
     },
@@ -128,12 +128,12 @@ export async function menuRoutes(fastify: FastifyInstance) {
   fastify.patch(
     "/menu/categories/:categoryId/stock",
     {
-      onRequest: authorize(["ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN"]),
       schema: {
         tags: ["Menu"],
         summary: "Marcar categoria como esgotada",
         description:
-          "Requer JWT de ADMIN, limitado ao restaurante do token. Só altera soldOut. Não muda preço nem apaga a categoria.",
+          "Requer JWT de ADMIN ou KITCHEN, limitado ao restaurante do token. Só altera soldOut. Não muda preço nem apaga a categoria.",
         security: [{ bearerAuth: [] }],
         params: categoryParamsSchema,
         body: stockSchema,
@@ -145,12 +145,12 @@ export async function menuRoutes(fastify: FastifyInstance) {
   fastify.patch(
     "/menu/items/:itemId/stock",
     {
-      onRequest: authorize(["ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN"]),
       schema: {
         tags: ["Menu"],
         summary: "Marcar item como esgotado",
         description:
-          "Requer JWT de ADMIN, limitado ao restaurante do token. Um clique na cozinha. O item continua visível no menu público e deixa de poder ser pedido.",
+          "Requer JWT de ADMIN ou KITCHEN, limitado ao restaurante do token. Um clique na cozinha. O item continua visível no menu público e deixa de poder ser pedido.",
         security: [{ bearerAuth: [] }],
         params: itemParamsSchema,
         body: stockSchema,

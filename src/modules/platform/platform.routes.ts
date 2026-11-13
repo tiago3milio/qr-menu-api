@@ -7,21 +7,24 @@ import {
   impersonationEndSchema,
   settingsSchema,
   tenantAccessSchema,
-  userActiveSchema,
+  createUserSchema,
+  updateUserSchema,
   userListQuerySchema,
   userParamsSchema,
 } from "./platform.schema.js";
 import {
   beginImpersonation,
   connectionSnapshot,
+  createUser,
+  deleteUser,
   endImpersonation,
   listAudit,
   listUsers,
   platformSnapshot,
   readSettings,
-  setUserActive,
   updateSettings,
   updateTenantAccess,
+  updateUser,
 } from "./platform.service.js";
 
 export async function platformRoutes(fastify: FastifyInstance) {
@@ -61,24 +64,64 @@ export async function platformRoutes(fastify: FastifyInstance) {
     },
   );
 
+  fastify.post(
+    "/platform/users",
+    {
+      onRequest: guard,
+      schema: {
+        tags: ["Platform"],
+        summary: "Criar uma conta",
+        description:
+          "Requer JWT de SUPER_ADMIN. Cria gestor, cozinha ou outro super-admin. A palavra-passe fica definida aqui. Um super-admin não fica ligado a um restaurante. A ação fica no audit log.",
+        security: [{ bearerAuth: [] }],
+        body: createUserSchema,
+      },
+    },
+    async (request, reply) => {
+      const body = createUserSchema.parse(request.body);
+      const user = await createUser(request.user.sub, body);
+      return reply.status(201).send(user);
+    },
+  );
+
   fastify.patch(
     "/platform/users/:userId",
     {
       onRequest: guard,
       schema: {
         tags: ["Platform"],
-        summary: "Suspender ou reativar uma conta",
+        summary: "Editar uma conta",
         description:
-          "Requer JWT de SUPER_ADMIN. Uma conta inativa deixa de conseguir entrar. Não suspende a própria sessão nem outra conta SUPER_ADMIN. A ação fica no audit log.",
+          "Requer JWT de SUPER_ADMIN. Altera nome, email, papel, restaurante, estado e palavra-passe. Não dá para despromover ou suspender a própria conta, nem o último super-admin. A ação fica no audit log.",
         security: [{ bearerAuth: [] }],
         params: userParamsSchema,
-        body: userActiveSchema,
+        body: updateUserSchema,
       },
     },
     async (request) => {
       const { userId } = userParamsSchema.parse(request.params);
-      const { active } = userActiveSchema.parse(request.body);
-      return setUserActive(request.user.sub, userId, active);
+      const body = updateUserSchema.parse(request.body);
+      return updateUser(request.user.sub, userId, body);
+    },
+  );
+
+  fastify.delete(
+    "/platform/users/:userId",
+    {
+      onRequest: guard,
+      schema: {
+        tags: ["Platform"],
+        summary: "Eliminar uma conta",
+        description:
+          "Requer JWT de SUPER_ADMIN. Apaga a conta e os códigos de reposição. O histórico de auditoria mantém-se, sem o autor. Não apaga a própria conta nem o último super-admin.",
+        security: [{ bearerAuth: [] }],
+        params: userParamsSchema,
+      },
+    },
+    async (request, reply) => {
+      const { userId } = userParamsSchema.parse(request.params);
+      await deleteUser(request.user.sub, userId);
+      return reply.status(204).send();
     },
   );
 

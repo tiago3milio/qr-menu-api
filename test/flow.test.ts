@@ -143,8 +143,9 @@ test("QR, pedido até entregue, evento no socket e gestor com CRUD do menu", asy
         method: "POST",
         headers: auth,
         body: JSON.stringify({
-          name: "Gestor Fluxo",
+          name: "Cozinha Fluxo",
           email: staffEmail,
+          role: "KITCHEN",
         }),
       });
     } finally {
@@ -250,12 +251,19 @@ test("QR, pedido até entregue, evento no socket e gestor com CRUD do menu", asy
       body: JSON.stringify({ email: staffEmail, password }),
     });
     assert.equal(staffLogin.status, 200);
+    const kitchenHeaders = { authorization: `Bearer ${String(staffLogin.body?.token)}` };
     const blocked = await json(`/api/menu/items/${itemId}`, {
       method: "PATCH",
-      headers: { authorization: `Bearer ${String(staffLogin.body?.token)}` },
+      headers: kitchenHeaders,
       body: JSON.stringify({ price: 9 }),
     });
-    assert.equal(blocked.status, 200);
+    assert.equal(blocked.status, 403);
+    const stock = await json(`/api/menu/items/${itemId}/stock`, {
+      method: "PATCH",
+      headers: kitchenHeaders,
+      body: JSON.stringify({ soldOut: true }),
+    });
+    assert.equal(stock.status, 200);
 
     socket.close();
   } finally {

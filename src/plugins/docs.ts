@@ -80,7 +80,7 @@ const documentedResponse: Record<string, { status: string; description: string; 
   },
   "post /api/auth/invite": {
     status: "201",
-    description: "ADMIN criado no restaurante do token. A API gera a password e envia o código por email.",
+    description: "Conta criada no restaurante do token, como gestor ou cozinha. A API gera a password e envia o código por email.",
     schema: { $ref: "#/components/schemas/User" },
   },
   "get /api/auth/team": {
@@ -96,6 +96,11 @@ const documentedResponse: Record<string, { status: string; description: string; 
   "post /api/auth/forgot-password": {
     status: "200",
     description: "Pedido aceite. O email só sai se a conta existir e estiver ativa.",
+    schema: { $ref: "#/components/schemas/Message" },
+  },
+  "post /api/auth/verify-reset-code": {
+    status: "200",
+    description: "O código confere com um registo ainda válido. Continua por usar.",
     schema: { $ref: "#/components/schemas/Message" },
   },
   "post /api/auth/reset-password": {
@@ -178,7 +183,7 @@ export default fp(async (fastify) => {
               id: { type: "string", format: "uuid" },
               name: { type: "string" },
               email: { type: "string", format: "email" },
-              role: { type: "string", enum: ["SUPER_ADMIN", "ADMIN"] },
+              role: { type: "string", enum: ["SUPER_ADMIN", "ADMIN", "KITCHEN"] },
               restaurantId: { type: "string", format: "uuid" },
               active: { type: "boolean" },
             },
@@ -305,7 +310,7 @@ export default fp(async (fastify) => {
           tags: ["Orders"],
           summary: "Canal em tempo real da cozinha",
           description:
-            "WebSocket. O plugin esconde a rota do gerador, por isso fica descrita aqui. JWT de ADMIN no header Authorization ou no subprotocolo Sec-WebSocket-Protocol: bearer.<token>. O servidor ecoa esse subprotocolo. O restaurantId tem de ser o da base. Cada mensagem é { event, data }.",
+            "WebSocket. O plugin esconde a rota do gerador, por isso fica descrita aqui. JWT de ADMIN ou KITCHEN no header Authorization ou no subprotocolo Sec-WebSocket-Protocol: bearer.<token>. O servidor ecoa esse subprotocolo. O restaurantId tem de ser o da base. Cada mensagem é { event, data }.",
           security: [{ bearerAuth: [] }],
           parameters: [
             {
@@ -343,7 +348,9 @@ export default fp(async (fastify) => {
 
           const documented = documentedResponse[`${method} ${path}`];
           const forceDocumented =
-            path === "/api/auth/forgot-password" || path === "/api/auth/reset-password";
+            path === "/api/auth/forgot-password" ||
+            path === "/api/auth/verify-reset-code" ||
+            path === "/api/auth/reset-password";
           if (documented && (!operation.responses[documented.status] || forceDocumented)) {
             operation.responses[documented.status] = jsonResponse(
               documented.description,
@@ -389,14 +396,14 @@ export default fp(async (fastify) => {
               "Conflito: slug repetido ou transição de estado inválida.",
             );
           }
-          if (path === "/api/auth/register" || path === "/api/auth/login" || path === "/api/auth/forgot-password" || path === "/api/auth/reset-password" || path === "/api/public/orders") {
+          if (path === "/api/auth/register" || path === "/api/auth/login" || path === "/api/auth/forgot-password" || path === "/api/auth/verify-reset-code" || path === "/api/auth/reset-password" || path === "/api/public/orders") {
             operation.responses["429"] ??= errorResponse("Demasiados pedidos deste IP.");
           }
           if (path === "/api/auth/forgot-password") {
             operation.responses["502"] ??= errorResponse("O servidor SMTP não aceitou o email.");
             operation.responses["503"] ??= errorResponse("SMTP_HOST, SMTP_USER, SMTP_PASS ou SMTP_FROM em falta.");
           }
-          if (path === "/api/auth/reset-password") {
+          if (path === "/api/auth/verify-reset-code" || path === "/api/auth/reset-password") {
             operation.responses["400"] = errorResponse("Dados inválidos ou código expirado, inválido ou já usado.");
           }
           if (path.startsWith("/api/billing") && path !== "/api/billing/webhook" && method === "post") {

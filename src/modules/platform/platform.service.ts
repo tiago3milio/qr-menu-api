@@ -1,10 +1,11 @@
+import bcrypt from "bcryptjs";
 import { recordAudit } from "../../lib/audit.js";
 import { platformSettings } from "../../lib/platform-settings.js";
 import { prisma } from "../../lib/prisma.js";
 import { socketManager } from "../../lib/websocket.js";
 import { mrrFromActiveCount } from "../billing/billing.service.js";
 import { pastDueStamp } from "../../lib/subscription.js";
-import { settingsSchema, tenantAccessSchema, userListQuerySchema } from "./platform.schema.js";
+import { createUserSchema, settingsSchema, tenantAccessSchema, updateUserSchema, userListQuerySchema } from "./platform.schema.js";
 import type { z } from "zod";
 
 const userSelect = {
@@ -102,28 +103,129 @@ export async function listUsers(query: z.infer<typeof userListQuerySchema>) {
   });
 }
 
-export async function setUserActive(actorId: string, userId: string, active: boolean) {
-  if (actorId === userId) throw new Error("USER_SELF");
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true, role: true },
+async function assertAnotherSuperAdmin(exceptId: string) {
+  const remaining = await prisma.user.count({
+    where: { role: "SUPER_ADMIN", id: { not: exceptId } },
   });
-  if (!user) throw new Error("USER_NOT_FOUND");
-  if (user.role === "SUPER_ADMIN") throw new Error("USER_PROTECTED");
+  if (remaining === 0) throw new Error("USER_LAST_SUPER");
+}
 
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: { active },
+async function assertRestaurant(restaurantId: string | null | undefined) {
+  if (!restaurantId) return;
+  const restaurant = await prisma.restaurant.findUnique({
+    where: { id: restaurantId },
+    select: { id: true },
+  });
+  if (!restaurant) throw new Error("RESTAURANT_NOT_FOUND");
+}
+
+async function assertEmailFree(email: string, exceptId?: string) {
+  const existing = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: "insensitive" }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { id: true },
+  });
+  if (existing) throw new Error("EMAIL_ALREADY_EXISTS");
+}
+
+export async function createUser(actorId: string, body: z.infer<typeof createUserSchema>) {
+  const email = body.email.trim().toLowerCase();
+  const role = body.role;
+  const restaurantId = role === "SUPER_ADMIN" ? null : (body.restaurantId ?? null);
+  await assertEmailFree(email);
+  await assertRestaurant(restaurantId);
+  const created = await prisma.user.create({
+    data: {
+      name: body.name.trim(),
+      email,
+      passwordHash: await bcrypt.hash(body.password, 10),
+      role,
+      restaurantId,
+      active: body.active ?? true,
+    },
     select: userSelect,
   });
   await recordAudit({
     actorId,
-    action: active ? "USER_REACTIVATED" : "USER_SUSPENDED",
+    action: "USER_CREATED",
+    targetType: "user",
+    targetId: created.id,
+    payload: { email, role, restaurantId },
+  });
+  return created;
+}
+
+export async function updateUser(actorId: string, userId: string, body: z.infer<typeof updateUserSchema>) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, restaurantId: true, email: true },
+  });
+  if (!user) throw new Error("USER_NOT_FOUND");
+
+  const nextRole = body.role ?? user.role;
+  if (actorId === userId && (body.role && body.role !== "SUPER_ADMIN" || body.active === false)) {
+    throw new Error("USER_SELF");
+  }
+  if (user.role === "SUPER_ADMIN" && nextRole !== "SUPER_ADMIN") {
+    await assertAnotherSuperAdmin(userId);
+  }
+  if (body.active === false && user.role === "SUPER_ADMIN" && nextRole === "SUPER_ADMIN") {
+    const activeOthers = await prisma.user.count({
+      where: { role: "SUPER_ADMIN", active: true, id: { not: userId } },
+    });
+    if (activeOthers === 0) throw new Error("USER_LAST_SUPER");
+  }
+
+  const email = body.email?.trim().toLowerCase();
+  if (email && email !== user.email.toLowerCase()) await assertEmailFree(email, userId);
+
+  const restaurantId = nextRole === "SUPER_ADMIN" ? null : body.restaurantId === undefined ? user.restaurantId : body.restaurantId;
+  if (nextRole !== "SUPER_ADMIN") await assertRestaurant(restaurantId);
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      ...(body.name !== undefined ? { name: body.name.trim() } : {}),
+      ...(email ? { email } : {}),
+      ...(body.password ? { passwordHash: await bcrypt.hash(body.password, 10) } : {}),
+      ...(body.role !== undefined ? { role: body.role } : {}),
+      ...(body.active !== undefined ? { active: body.active } : {}),
+      restaurantId,
+    },
+    select: userSelect,
+  });
+  await recordAudit({
+    actorId,
+    action: body.active === false ? "USER_SUSPENDED" : body.active === true && body.role === undefined && body.name === undefined && body.email === undefined && body.password === undefined && body.restaurantId === undefined ? "USER_REACTIVATED" : "USER_UPDATED",
     targetType: "user",
     targetId: userId,
-    payload: { active },
+    payload: {
+      ...(body.name !== undefined ? { name: body.name.trim() } : {}),
+      ...(email ? { email } : {}),
+      ...(body.role !== undefined ? { role: body.role } : {}),
+      ...(body.active !== undefined ? { active: body.active } : {}),
+      ...(body.restaurantId !== undefined || nextRole === "SUPER_ADMIN" ? { restaurantId } : {}),
+      ...(body.password ? { password: true } : {}),
+    },
   });
   return updated;
+}
+
+export async function deleteUser(actorId: string, userId: string) {
+  if (actorId === userId) throw new Error("USER_SELF");
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, email: true },
+  });
+  if (!user) throw new Error("USER_NOT_FOUND");
+  if (user.role === "SUPER_ADMIN") await assertAnotherSuperAdmin(userId);
+  await prisma.user.delete({ where: { id: userId } });
+  await recordAudit({
+    actorId,
+    action: "USER_DELETED",
+    targetType: "user",
+    targetId: userId,
+    payload: { email: user.email, role: user.role },
+  });
 }
 
 export async function updateTenantAccess(

@@ -19,6 +19,22 @@ import { platformRoutes } from "./modules/platform/platform.routes.js";
 import { billingRoutes } from "./modules/billing/billing.routes.js";
 import { uploadRoutes } from "./modules/uploads/upload.routes.js";
 
+function readableValidation(error: unknown): string | null {
+  const zod = error instanceof ZodError ? error : error instanceof Error && error.cause instanceof ZodError ? error.cause : null;
+  if (zod) return zod.issues[0]?.message ?? "Dados inválidos.";
+
+  if (typeof error === "object" && error && "validation" in error && Array.isArray(error.validation)) {
+    const issue = error.validation.find((entry) => entry && typeof entry === "object" && "message" in entry && typeof entry.message === "string");
+    if (issue && typeof issue === "object" && "message" in issue && typeof issue.message === "string") return issue.message;
+  }
+
+  if (error instanceof Error && /^(body|querystring|params|headers)\//.test(error.message)) {
+    return error.message.replace(/^(body|querystring|params|headers)\/\S+\s+/, "");
+  }
+
+  return null;
+}
+
 export async function buildApp(options?: { logger?: boolean }): Promise<FastifyInstance> {
   const corsOrigin = process.env.CORS_ORIGIN?.trim();
   if (!corsOrigin) {
@@ -69,14 +85,9 @@ export async function buildApp(options?: { logger?: boolean }): Promise<FastifyI
   }
 
   fastify.setErrorHandler((error, request, reply) => {
-    if (error instanceof ZodError) {
-      return reply.status(400).send({
-        error: "Dados inválidos.",
-        details: error.issues.map((issue) => ({
-          path: issue.path.map(String).join("."),
-          message: issue.message,
-        })),
-      });
+    const validation = readableValidation(error);
+    if (validation) {
+      return reply.status(400).send({ error: validation });
     }
 
     const businessErrors: Record<string, { statusCode: number; error: string }> = {
@@ -188,6 +199,14 @@ export async function buildApp(options?: { logger?: boolean }): Promise<FastifyI
         statusCode: 409,
         error: "A conta de super-admin não se suspende por aqui.",
       },
+      USER_LAST_SUPER: {
+        statusCode: 409,
+        error: "Tem de ficar pelo menos um super-admin.",
+      },
+      EMAIL_ALREADY_EXISTS: {
+        statusCode: 409,
+        error: "Este email já está registado.",
+      },
       IMPERSONATION_FORBIDDEN: {
         statusCode: 403,
         error: "Não é possível entrar nesta conta.",
@@ -210,6 +229,9 @@ export async function buildApp(options?: { logger?: boolean }): Promise<FastifyI
 
     if (error instanceof Error && error.message in businessErrors) {
       const business = businessErrors[error.message];
+      if (error.message === "UPLOAD_FAILED") {
+        request.log.error({ cause: error.cause }, "upload failed");
+      }
       return reply.status(business.statusCode).send({ error: business.error });
     }
 

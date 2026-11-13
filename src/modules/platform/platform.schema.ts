@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { passwordSchema } from "../auth/auth.schema.js";
 
 const timezone = z
   .string()
@@ -15,7 +16,7 @@ const timezone = z
 
 export const userListQuerySchema = z.object({
   q: z.string().trim().max(80).optional(),
-  role: z.enum(["SUPER_ADMIN", "ADMIN"]).optional(),
+  role: z.enum(["SUPER_ADMIN", "ADMIN", "KITCHEN"]).optional(),
   restaurantId: z.uuid().optional(),
 });
 
@@ -23,9 +24,29 @@ export const userParamsSchema = z.object({
   userId: z.uuid("ID do utilizador inválido."),
 });
 
-export const userActiveSchema = z.object({
-  active: z.boolean(),
+const userRoleSchema = z.enum(["SUPER_ADMIN", "ADMIN", "KITCHEN"]);
+
+export const createUserSchema = z.object({
+  name: z.string().trim().min(2, "O nome deve ter pelo menos 2 caracteres.").max(80),
+  email: z.email("Email inválido."),
+  password: passwordSchema,
+  role: userRoleSchema,
+  restaurantId: z.uuid("ID do restaurante inválido.").nullable().optional(),
+  active: z.boolean().optional(),
 });
+
+export const updateUserSchema = z
+  .object({
+    name: z.string().trim().min(2, "O nome deve ter pelo menos 2 caracteres.").max(80).optional(),
+    email: z.email("Email inválido.").optional(),
+    password: passwordSchema.optional(),
+    role: userRoleSchema.optional(),
+    restaurantId: z.uuid("ID do restaurante inválido.").nullable().optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "Nada para atualizar.",
+  });
 
 export const tenantAccessSchema = z
   .object({

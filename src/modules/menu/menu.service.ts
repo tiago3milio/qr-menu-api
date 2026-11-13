@@ -1,6 +1,7 @@
+import { removeStoredImage } from "../../lib/images.js";
 import { MenuRepository } from "./menu.repository.js";
 import { restaurantClosed } from "../../lib/availability.js";
-import { assertSubscriptionOpen } from "../../lib/subscription.js";
+import { subscriptionOpen } from "../../lib/subscription.js";
 import { availabilityOf, categoryIsOpen } from "../../lib/schedule.js";
 import { socketManager } from "../../lib/websocket.js";
 import {
@@ -133,6 +134,9 @@ export class MenuService {
       ...data,
       suggestions,
     });
+    if (data.imageUrl !== undefined && data.imageUrl !== item.imageUrl) {
+      await removeStoredImage(item.imageUrl);
+    }
     socketManager.notifyMenuUpdated(restaurantId);
     return updated;
   }
@@ -179,7 +183,7 @@ export class MenuService {
       throw new Error("RESTAURANT_UNAVAILABLE");
     }
 
-    await assertSubscriptionOpen(restaurant);
+    const ordering = await subscriptionOpen(restaurant);
 
     const {
       suspended: _suspended,
@@ -192,6 +196,7 @@ export class MenuService {
 
     return {
       restaurant: profile,
+      ordering,
       categories: presentPublicCategories(
         categories,
         restaurant.id,
@@ -213,7 +218,7 @@ export class MenuService {
       throw new Error("RESTAURANT_UNAVAILABLE");
     }
 
-    await assertSubscriptionOpen(restaurant);
+    await subscriptionOpen(restaurant);
 
     const categories = await this.menuRepository.getFullMenuByRestaurantId(restaurantId);
     return presentPublicCategories(categories, restaurantId, restaurant.timezone, false);

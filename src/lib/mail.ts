@@ -92,12 +92,13 @@ export async function sendInviteEmail(input: { to: string; name: string; restaur
       `Olá ${input.name},`,
       "",
       `Foi criada uma conta de ${input.role} em ${input.restaurant}.`,
-      `O código para definir a password é ${input.code}.`,
-      "Expira em 10 minutos e só pode ser usado uma vez.",
+      "Ainda não há palavra-passe. Este código serve para a criares.",
+      `O código é ${input.code}.`,
+      "Expira em 24 horas e só pode ser usado uma vez.",
       "",
-      `Introduza o código em ${appUrl()}/login/repor.`,
+      `Introduz o código em ${appUrl()}/login/repor?email=${encodeURIComponent(input.to)}.`,
     ].join("\n"),
-    html: `<p>Olá ${escapeHtml(input.name)},</p><p>Foi criada uma conta de ${escapeHtml(input.role)} em ${escapeHtml(input.restaurant)}. Use o código para definir a password. Expira em 10 minutos e só pode ser usado uma vez.</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>Introduza o código em ${escapeHtml(appUrl())}/login/repor.</p>`,
+    html: `<p>Olá ${escapeHtml(input.name)},</p><p>Foi criada uma conta de ${escapeHtml(input.role)} em ${escapeHtml(input.restaurant)}. Ainda não há palavra-passe. Usa o código para a criares. Expira em 24 horas e só pode ser usado uma vez.</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p><a href="${escapeHtml(`${appUrl()}/login/repor?email=${encodeURIComponent(input.to)}`)}">Criar a palavra-passe</a></p>`,
   });
 }
 

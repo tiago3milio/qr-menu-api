@@ -1,5 +1,5 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { forgotPasswordSchema, inviteUserSchema, loginSchema, memberParamsSchema, registerUserSchema, resetPasswordSchema, updateMemberSchema } from './auth.schema.js';
+import { forgotPasswordSchema, inviteUserSchema, loginSchema, memberParamsSchema, registerUserSchema, resetPasswordSchema, updateMemberSchema, verifyResetCodeSchema } from './auth.schema.js';
 import { restaurantIdForWrite } from '../../lib/tenant.js';
 import { AuthRepository } from './auth.repository.js';
 import { AuthService } from './auth.service.js';
@@ -41,7 +41,7 @@ export class AuthController {
       return reply.send({ user, token });
     } catch (error: any) {
       if (error.message === 'INVALID_CREDENTIALS') {
-        return reply.status(401).send({ error: 'Email ou password incorretos.' });
+        return reply.status(401).send({ error: 'Email ou palavra-passe incorretos.' });
       }
       throw error;
     }
@@ -96,6 +96,19 @@ export class AuthController {
     return reply.send({
       message: 'Se existir uma conta ativa com este email, enviámos as instruções.',
     });
+  }
+
+  async verifyResetCode(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const body = verifyResetCodeSchema.parse(request.body);
+      await service.verifyResetCode(body);
+      return reply.send({ message: 'Código confirmado.' });
+    } catch (error: any) {
+      if (error.message === 'RESET_CODE_INVALID') {
+        return reply.status(400).send({ error: 'O código é inválido, expirou ou já foi usado.' });
+      }
+      throw error;
+    }
   }
 
   async resetPassword(request: FastifyRequest, reply: FastifyReply) {

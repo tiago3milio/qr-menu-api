@@ -26,16 +26,17 @@ export function pastDueStamp(
 }
 
 /**
- * A casa pública abre com subscrição ativa.
+ * A casa recebe pedidos com subscrição ativa.
  * PAST_DUE fica aberta durante a tolerância e passa a CANCELED quando ela acaba.
+ * O menu público continua visível quando o resultado é false.
  */
-export async function assertSubscriptionOpen(restaurant: SubscriptionSlice) {
+export async function subscriptionOpen(restaurant: SubscriptionSlice) {
   if (restaurant.subscriptionStatus === "PAST_DUE" && !restaurant.pastDueAt) {
     await prisma.restaurant.update({
       where: { id: restaurant.id },
       data: { pastDueAt: new Date() },
     });
-    return;
+    return true;
   }
 
   if (
@@ -47,10 +48,14 @@ export async function assertSubscriptionOpen(restaurant: SubscriptionSlice) {
       where: { id: restaurant.id },
       data: { subscriptionStatus: "CANCELED", pastDueAt: null },
     });
-    throw new Error("SUBSCRIPTION_INACTIVE");
+    return false;
   }
 
-  if (!subscriptionServes(restaurant)) {
+  return subscriptionServes(restaurant);
+}
+
+export async function assertSubscriptionOpen(restaurant: SubscriptionSlice) {
+  if (!(await subscriptionOpen(restaurant))) {
     throw new Error("SUBSCRIPTION_INACTIVE");
   }
 }

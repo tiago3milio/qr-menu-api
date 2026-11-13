@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { AuthRepository } from './auth.repository.js';
-import { ForgotPasswordInput, InviteUserInput, LoginInput, RegisterUserInput, ResetPasswordInput } from './auth.schema.js';
+import { ForgotPasswordInput, InviteUserInput, LoginInput, RegisterUserInput, ResetPasswordInput, VerifyResetCodeInput } from './auth.schema.js';
 import { sendInviteEmail, sendPasswordResetEmail, assertMailConfigured } from '../../lib/mail.js';
 import { newResetCode, resetCodeExpiry, resetCodeHash } from '../../lib/reset-code.js';
 
@@ -34,22 +34,23 @@ export class AuthService {
     }
 
     const passwordHash = await bcrypt.hash(randomBytes(24).toString('base64url'), 10);
+    const role = data.role ?? 'ADMIN';
     const user = await this.authRepository.createUser({
       restaurantId,
       name: data.name,
       email: data.email,
       passwordHash,
-      role: 'ADMIN',
+      role,
     });
     const code = newResetCode();
-    await this.authRepository.replaceResetToken(user.id, resetCodeHash(user.id, code), resetCodeExpiry());
+    await this.authRepository.replaceResetToken(user.id, resetCodeHash(user.id, code), resetCodeExpiry(60 * 24));
 
     try {
       await sendInviteEmail({
         to: user.email,
         name: user.name,
         restaurant: await this.authRepository.findRestaurantName(restaurantId),
-        role: 'gestor',
+        role: role === 'KITCHEN' ? 'cozinha' : 'gestor',
         code,
       });
     } catch (error) {
@@ -125,20 +126,29 @@ export class AuthService {
     }
   }
 
+  async verifyResetCode(data: VerifyResetCodeInput) {
+    await this.findActiveReset(data.email, data.code);
+  }
+
   async resetPassword(data: ResetPasswordInput) {
-    const user = await this.authRepository.findByEmail(data.email);
+    const record = await this.findActiveReset(data.email, data.code);
+    const passwordHash = await bcrypt.hash(data.password, 10);
+    await this.authRepository.consumeResetToken(record.id, record.user.id, passwordHash);
+  }
+
+  private async findActiveReset(email: string, code: string) {
+    const user = await this.authRepository.findByEmail(email);
 
     if (!user?.active) {
       throw new Error('RESET_CODE_INVALID');
     }
 
-    const record = await this.authRepository.findResetToken(resetCodeHash(user.id, data.code));
+    const record = await this.authRepository.findResetToken(resetCodeHash(user.id, code));
 
     if (!record || record.usedAt || record.expiresAt.getTime() <= Date.now() || record.user.id !== user.id || !record.user.active) {
       throw new Error('RESET_CODE_INVALID');
     }
 
-    const passwordHash = await bcrypt.hash(data.password, 10);
-    await this.authRepository.consumeResetToken(record.id, record.user.id, passwordHash);
+    return record;
   }
 }

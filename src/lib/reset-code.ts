@@ -8,6 +8,6 @@ export function resetCodeHash(userId: string, code: string) {
   return createHash("sha256").update(`${userId}:${code}`).digest("hex");
 }
 
-export function resetCodeExpiry() {
-  return new Date(Date.now() + 10 * 60 * 1000);
+export function resetCodeExpiry(minutes = 10) {
+  return new Date(Date.now() + minutes * 60 * 1000);
 }

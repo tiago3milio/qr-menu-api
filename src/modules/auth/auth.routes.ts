@@ -10,6 +10,7 @@ import {
   registerUserSchema,
   resetPasswordSchema,
   updateMemberSchema,
+  verifyResetCodeSchema,
 } from "./auth.schema.js";
 
 const controller = new AuthController();
@@ -75,6 +76,21 @@ export async function authRoutes(fastify: FastifyInstance) {
   );
 
   fastify.post(
+    "/auth/verify-reset-code",
+    {
+      config: authLimit,
+      schema: {
+        tags: ["Auth"],
+        summary: "Confirmar o código de reposição",
+        description:
+          "Rota pública. Compara o email e o código de 6 dígitos com o registo ainda válido. Não gasta o código. Código inválido, expirado ou já usado devolve 400.",
+        body: verifyResetCodeSchema,
+      },
+    },
+    controller.verifyResetCode.bind(controller),
+  );
+
+  fastify.post(
     "/auth/reset-password",
     {
       config: authLimit,
@@ -97,7 +113,7 @@ export async function authRoutes(fastify: FastifyInstance) {
         tags: ["Auth"],
         summary: "Convidar outro gestor",
         description:
-          "Requer JWT de ADMIN com restaurante. A conta nova é ADMIN do mesmo restaurantId e tem o CRUD do estabelecimento. A API gera a password e envia um código por email para a pessoa a definir em /login/repor. Outro restaurantId no body devolve 403.",
+          "Requer JWT de ADMIN com restaurante. A conta nova fica no mesmo restaurantId. O papel é ADMIN (gestor) ou KITCHEN (cozinha: KDS, estado do pedido e pratos esgotados). Sem papel, nasce gestor. A API gera a password e envia um código por email para a pessoa a definir em /login/repor. Outro restaurantId no body devolve 403.",
         security: [{ bearerAuth: [] }],
         body: inviteUserSchema,
       },
@@ -140,7 +156,7 @@ export async function authRoutes(fastify: FastifyInstance) {
   fastify.get(
     "/auth/me",
     {
-      onRequest: authorize(["ADMIN", "SUPER_ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN", "SUPER_ADMIN"]),
       schema: {
         tags: ["Auth"],
         summary: "Ler a sessão atual",
@@ -158,7 +174,7 @@ export async function authRoutes(fastify: FastifyInstance) {
   fastify.get(
     "/account/export",
     {
-      onRequest: authorize(["ADMIN", "SUPER_ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN", "SUPER_ADMIN"]),
       schema: {
         tags: ["Auth"],
         summary: "Exportar os dados da conta",
@@ -172,7 +188,7 @@ export async function authRoutes(fastify: FastifyInstance) {
   fastify.delete(
     "/account",
     {
-      onRequest: authorize(["ADMIN", "SUPER_ADMIN"]),
+      onRequest: authorize(["ADMIN", "KITCHEN", "SUPER_ADMIN"]),
       schema: {
         tags: ["Auth"],
         summary: "Apagar a conta",

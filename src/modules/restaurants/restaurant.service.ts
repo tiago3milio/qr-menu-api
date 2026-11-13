@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { restaurantClosed } from '../../lib/availability.js';
+import { removeStoredImage } from '../../lib/images.js';
 import { assertSubscriptionOpen } from '../../lib/subscription.js';
 import { platformSettings } from '../../lib/platform-settings.js';
 import { assertMailConfigured, sendInviteEmail, sendRestaurantLinkedEmail } from '../../lib/mail.js';
@@ -146,7 +147,11 @@ export class RestaurantsService {
       }
     }
 
-    return this.restaurantsRepository.update(restaurantId, data);
+    const updated = await this.restaurantsRepository.update(restaurantId, data);
+    if (data.logoUrl !== undefined && data.logoUrl !== restaurant.logoUrl) {
+      await removeStoredImage(restaurant.logoUrl);
+    }
+    return updated;
   }
 
   async setSuspended(restaurantId: string, suspended: boolean) {

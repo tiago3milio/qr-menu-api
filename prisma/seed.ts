@@ -79,7 +79,7 @@ async function seedDemo() {
               name: DEMO_STAFF.name,
               email: DEMO_STAFF.email,
               passwordHash: staffHash,
-              role: "ADMIN",
+              role: "KITCHEN",
             },
           ],
         },
@@ -145,7 +145,7 @@ async function seedDemo() {
 
   console.log("Restaurante demo criado: /m/casa-da-praca");
   console.log(`ADMIN ${DEMO_OWNER.email}`);
-  console.log(`ADMIN ${DEMO_STAFF.email}`);
+  console.log(`KITCHEN ${DEMO_STAFF.email}`);
 }
 
 await seedSuperAdmin();

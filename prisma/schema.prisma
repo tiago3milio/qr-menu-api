@@ -10,6 +10,7 @@ datasource db {
 enum UserRole {
   SUPER_ADMIN // Administrador da plataforma
   ADMIN       // Gestor do restaurante
+  KITCHEN     // Cozinha: pedidos e pratos esgotados
 }
 
 enum OrderStatus {
@@ -91,14 +92,14 @@ model User {
 
 model AuditLog {
   id         String   @id @default(uuid())
-  actorId    String   @map("actor_id")
+  actorId    String?  @map("actor_id")
   action     String
   targetType String   @map("target_type")
   targetId   String?  @map("target_id")
   payload    Json?
   createdAt  DateTime @default(now()) @map("created_at")
 
-  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
   @@index([actorId])

@@ -26,15 +26,46 @@ export function assertImageBytes(buffer: Buffer) {
   }
 }
 
-export function uploadImage(buffer: Buffer, folder: string) {
+function cloudinaryAccount() {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
   const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
   const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
-  if (!cloudName || !apiKey || !apiSecret) {
+  if (!cloudName || !apiKey || !apiSecret) return null;
+  cloudinary.config({ cloud_name: cloudName, api_key: apiKey, api_secret: apiSecret });
+  return cloudName;
+}
+
+function publicIdFromUrl(url: string, cloudName: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.hostname !== "res.cloudinary.com") return null;
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parts[0] !== cloudName || parts[1] !== "image" || parts[2] !== "upload") return null;
+  let rest = parts.slice(3);
+  if (rest[0]?.includes(",")) rest = rest.slice(1);
+  if (rest[0] && /^v\d+$/.test(rest[0])) rest = rest.slice(1);
+  const joined = rest.join("/");
+  if (!joined.startsWith("qr-menu/")) return null;
+  return joined.replace(/\.[a-z0-9]+$/i, "");
+}
+
+export async function removeStoredImage(url: string | null | undefined) {
+  if (!url) return;
+  const cloudName = cloudinaryAccount();
+  if (!cloudName) return;
+  const publicId = publicIdFromUrl(url, cloudName);
+  if (!publicId) return;
+  await cloudinary.uploader.destroy(publicId, { resource_type: "image" }).catch(() => undefined);
+}
+
+export function uploadImage(buffer: Buffer, folder: string) {
+  if (!cloudinaryAccount()) {
     throw new Error("UPLOAD_NOT_CONFIGURED");
   }
-
-  cloudinary.config({ cloud_name: cloudName, api_key: apiKey, api_secret: apiSecret });
 
   return new Promise<string>((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
@@ -45,7 +76,7 @@ export function uploadImage(buffer: Buffer, folder: string) {
       },
       (error, result) => {
         if (error || !result?.secure_url) {
-          reject(new Error("UPLOAD_FAILED"));
+          reject(new Error("UPLOAD_FAILED", { cause: error?.message ?? "O Cloudinary não devolveu o URL." }));
           return;
         }
         resolve(result.secure_url);
