@@ -22,6 +22,7 @@ enum OrderStatus {
 
 enum PlanCode {
   ESSENCIAL
+  // Valores antigos. A cobrança só vende o plano mensal (ESSENCIAL).
   PROFISSIONAL
   REDE
 }
@@ -112,6 +113,7 @@ model PlatformSetting {
   defaultTimezone    String   @default("Europe/Lisbon") @map("default_timezone")
   defaultCurrency    String   @default("EUR") @map("default_currency")
   supportedLanguages String[] @default(["pt"]) @map("supported_languages")
+  monthlyPriceCents  Int      @default(2900) @map("monthly_price_cents")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   @@map("platform_settings")

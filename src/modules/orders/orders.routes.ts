@@ -14,6 +14,7 @@ import {
   publicOrderParamsSchema,
   listOrdersParamsSchema,
   listOrdersQuerySchema,
+  salesQuerySchema,
   updateOrderStatusParamsSchema,
   updateOrderStatusSchema,
 } from "./orders.schema.js";
@@ -109,6 +110,23 @@ export async function orderRoutes(fastify: FastifyInstance) {
   );
 
   fastify.get(
+    "/restaurants/:restaurantId/sales",
+    {
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Orders"],
+        summary: "Vendas do restaurante",
+        description:
+          "Requer JWT de ADMIN, limitado ao restaurante do token. O intervalo usa o fuso do estabelecimento: hoje, os últimos 7 dias ou o mês corrente. Devolve totais, estados, vendas por dia e os pratos mais vendidos.",
+        security: [{ bearerAuth: [] }],
+        params: listOrdersParamsSchema,
+        querystring: salesQuerySchema,
+      },
+    },
+    controller.sales.bind(controller),
+  );
+
+  fastify.get(
     "/orders/:orderId",
     {
       onRequest: authorize(["ADMIN", "KITCHEN"]),
@@ -199,7 +217,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
         tags: ["Orders"],
         summary: "Canal público do menu e do carrinho da mesa",
         description:
-          "WebSocket só de leitura do menu, mais alterações do carrinho quando a query mesa é o qrToken de uma mesa activa deste restaurante. Não aceita JWT. Eventos enviados: CONNECTED, MENU_UPDATED, CART_UPDATED, CART_REJECTED. O cliente só pode alterar o carrinho da mesa resolvida por esse token.",
+          "WebSocket só de leitura do menu, mais alterações do carrinho quando a query mesa é o qrToken de uma mesa activa deste restaurante. Não aceita JWT. Eventos enviados: CONNECTED, MENU_UPDATED, ORDER_STATUS_UPDATED, CART_UPDATED, CART_REJECTED. O cliente só pode alterar o carrinho da mesa resolvida por esse token.",
         params: listOrdersParamsSchema,
       },
     },

@@ -1,9 +1,10 @@
 import Stripe from "stripe";
 import { prisma } from "../../lib/prisma.js";
 import { restaurantIdForWrite } from "../../lib/tenant.js";
-import { MONTHLY_PLAN, mrrForActiveCount, priceId, publicPlans } from "./plans.js";
+import { MONTHLY_PLAN, mrrForActiveCount, publicPlans } from "./plans.js";
 import { pastDueStamp } from "../../lib/subscription.js";
 import { billingFailure, stripeClient } from "./stripe.js";
+import { platformSettings } from "../../lib/platform-settings.js";
 import type { SubscriptionStatus } from "../../generated/prisma/client.js";
 
 type AuthUser = { role: string; restaurantId: string | null; sub: string };
@@ -32,13 +33,19 @@ export async function billingSnapshot(user: AuthUser) {
   return {
     plan: restaurant.plan,
     subscriptionStatus: restaurant.subscriptionStatus,
-    plans: publicPlans(),
+    stripeLinked: Boolean(restaurant.stripeCustomerId),
+    plans: publicPlans(await currentPlanCents()),
   };
+}
+
+async function currentPlanCents() {
+  const settings = await platformSettings();
+  return settings.monthlyPriceCents;
 }
 
 export async function startCheckout(user: AuthUser) {
   const restaurant = await restaurantForUser(user);
-  const price = priceId();
+  const settings = await platformSettings();
   try {
     const stripe = stripeClient();
     let customerId = restaurant.stripeCustomerId;
@@ -72,7 +79,20 @@ export async function startCheckout(user: AuthUser) {
       locale: "pt",
       integration_identifier: "hosted_mobile_app_0001",
       origin_context: "mobile_app",
-      line_items: [{ price, quantity: 1 }],
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: settings.defaultCurrency.toLowerCase(),
+            unit_amount: settings.monthlyPriceCents,
+            recurring: { interval: "month" },
+            product_data: {
+              name: MONTHLY_PLAN.name,
+              metadata: { plan: MONTHLY_PLAN.code },
+            },
+          },
+        },
+      ],
       success_url: `${appUrl()}/admin?billing=success`,
       cancel_url: `${appUrl()}/admin?billing=cancel`,
       client_reference_id: restaurant.id,
@@ -87,6 +107,29 @@ export async function startCheckout(user: AuthUser) {
     if (error instanceof Error && error.message === "BILLING_PROVIDER_ERROR") throw error;
     throw billingFailure(error);
   }
+}
+
+export async function refreshBilling(user: AuthUser) {
+  const restaurant = await restaurantForUser(user);
+  if (restaurant.stripeCustomerId) {
+    try {
+      const stripe = stripeClient();
+      const list = await stripe.subscriptions.list({
+        customer: restaurant.stripeCustomerId,
+        status: "all",
+        limit: 10,
+      });
+      const rank: Record<string, number> = { active: 5, trialing: 5, past_due: 4, unpaid: 3, incomplete: 2, paused: 1, canceled: 1 };
+      const [latest] = [...list.data].sort(
+        (left, right) => (rank[right.status] ?? 0) - (rank[left.status] ?? 0) || right.created - left.created,
+      );
+      if (latest) await syncSubscription(latest);
+    } catch (error) {
+      if (error instanceof Error && error.message === "BILLING_NOT_CONFIGURED") throw error;
+      throw billingFailure(error);
+    }
+  }
+  return billingSnapshot(user);
 }
 
 export async function startPortal(user: AuthUser) {
@@ -141,6 +184,6 @@ export async function applyCheckoutSession(session: Stripe.Checkout.Session) {
   await syncSubscription(subscription);
 }
 
-export function mrrFromActiveCount(count: number) {
-  return mrrForActiveCount(count);
+export function mrrFromActiveCount(count: number, cents: number) {
+  return mrrForActiveCount(count, cents);
 }

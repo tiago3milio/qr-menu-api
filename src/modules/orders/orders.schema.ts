@@ -51,6 +51,10 @@ export const listOrdersQuerySchema = z.object({
   status: z.enum(OrderStatus).optional(),
 });
 
+export const salesQuerySchema = z.object({
+  range: z.enum(["today", "week", "month"]).default("today"),
+});
+
 export type ListOrdersParams = z.infer<typeof listOrdersParamsSchema>;
 export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
 

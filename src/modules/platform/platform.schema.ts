@@ -77,4 +77,5 @@ export const settingsSchema = z.object({
   defaultTimezone: timezone,
   defaultCurrency: z.enum(["EUR", "USD", "GBP"]),
   supportedLanguages: z.array(z.enum(["pt", "en", "es", "fr"])).min(1).max(4),
+  monthlyPriceCents: z.number().int().min(100).max(100_000),
 });

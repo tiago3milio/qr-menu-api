@@ -25,7 +25,7 @@ export async function platformSnapshot() {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
 
-  const [restaurants, ordersToday, volume] = await Promise.all([
+  const [restaurants, ordersToday, volume, settings] = await Promise.all([
     prisma.restaurant.findMany({
       orderBy: { name: "asc" },
       select: {
@@ -56,6 +56,7 @@ export async function platformSnapshot() {
       _count: { _all: true },
       _sum: { totalAmount: true },
     }),
+    platformSettings(),
   ]);
 
   const operating = restaurants.filter((restaurant) => !restaurant.archivedAt);
@@ -73,7 +74,7 @@ export async function platformSnapshot() {
       ordersToday,
       totalOrders: volume._count._all,
       gmv,
-      mrr: mrrFromActiveCount(subscribed.length),
+      mrr: mrrFromActiveCount(subscribed.length, settings.monthlyPriceCents),
     },
     restaurants: restaurants.map(({ users, ...restaurant }) => ({
       ...restaurant,

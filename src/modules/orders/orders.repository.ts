@@ -127,6 +127,18 @@ export class OrdersRepository {
     });
   }
 
+  async findOrdersSince(restaurantId: string, from: Date) {
+    return prisma.order.findMany({
+      where: { restaurantId, createdAt: { gte: from } },
+      select: {
+        status: true,
+        totalAmount: true,
+        createdAt: true,
+        items: { select: { name: true, quantity: true, unitPrice: true } },
+      },
+    });
+  }
+
   async updateOrderStatus(
     orderId: string,
     restaurantId: string,

@@ -1,8 +1,9 @@
 import { FastifyInstance } from "fastify";
 import { authorize } from "../../middlewares/checkRole.js";
-import { applyCheckoutSession, billingSnapshot, startCheckout, startPortal, syncSubscription } from "./billing.service.js";
+import { applyCheckoutSession, billingSnapshot, refreshBilling, startCheckout, startPortal, syncSubscription } from "./billing.service.js";
 import { publicPlans } from "./plans.js";
 import { stripeClient } from "./stripe.js";
+import { platformSettings } from "../../lib/platform-settings.js";
 
 export async function billingRoutes(fastify: FastifyInstance) {
   fastify.get(
@@ -14,7 +15,7 @@ export async function billingRoutes(fastify: FastifyInstance) {
         description: "Rota pública. Devolve o plano mensal único e o preço em euros.",
       },
     },
-    async () => ({ plans: publicPlans() }),
+    async () => ({ plans: publicPlans((await platformSettings()).monthlyPriceCents) }),
   );
 
   fastify.get(
@@ -39,7 +40,7 @@ export async function billingRoutes(fastify: FastifyInstance) {
         tags: ["Billing"],
         summary: "Iniciar a subscrição mensal",
         description:
-          "Requer JWT de ADMIN, limitado ao restaurante do token. Cria uma sessão Stripe Checkout do plano mensal e devolve o URL. Requer STRIPE_SECRET_KEY e STRIPE_PRICE_ID. Não recebe escolha de plano.",
+          "Requer JWT de ADMIN, limitado ao restaurante do token. Cria uma sessão Stripe Checkout do plano mensal, com o preço definido no painel, e devolve o URL. Requer STRIPE_SECRET_KEY. Não recebe escolha de plano.",
         security: [{ bearerAuth: [] }],
       },
     },
@@ -58,6 +59,21 @@ export async function billingRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => startPortal(request.user),
+  );
+
+  fastify.post(
+    "/billing/sync",
+    {
+      onRequest: authorize(["ADMIN"]),
+      schema: {
+        tags: ["Billing"],
+        summary: "Confirmar a subscrição no Stripe",
+        description:
+          "Requer JWT de ADMIN. Lê a subscrição do cliente Stripe e grava o estado no restaurante. Usado quando o Checkout regressa, sem depender do webhook.",
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => refreshBilling(request.user),
   );
 
   await fastify.register(async (scope) => {
@@ -89,7 +105,11 @@ export async function billingRoutes(fastify: FastifyInstance) {
           if (event.type === "checkout.session.completed") {
             await applyCheckoutSession(event.data.object);
           }
-          if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
+          if (
+            event.type === "customer.subscription.created" ||
+            event.type === "customer.subscription.updated" ||
+            event.type === "customer.subscription.deleted"
+          ) {
             await syncSubscription(event.data.object);
           }
           return { received: true };

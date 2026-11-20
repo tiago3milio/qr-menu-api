@@ -197,7 +197,7 @@ export async function buildApp(options?: { logger?: boolean }): Promise<FastifyI
       },
       SUBSCRIPTION_INACTIVE: {
         statusCode: 403,
-        error: "Esta casa ainda não está aberta ao público.",
+        error: "Este estabelecimento ainda não está aberto ao público.",
       },
       ACCOUNT_UNAVAILABLE: {
         statusCode: 409,

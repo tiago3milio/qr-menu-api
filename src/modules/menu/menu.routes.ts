@@ -24,7 +24,7 @@ export async function menuRoutes(fastify: FastifyInstance) {
         tags: ["Menu"],
         summary: "Ler o menu público pelo slug",
         description:
-          "Rota pública usada pelo QR /m/{slug}. Devolve a identidade do restaurante e as categorias ativas, mesmo sem subscrição. ordering indica se a casa aceita pedidos. Itens inativos ficam de fora. Itens esgotados aparecem com soldOut. Restaurante suspenso ou arquivado devolve 404.",
+          "Rota pública usada pelo QR /m/{slug}. Devolve a identidade do restaurante e as categorias ativas, mesmo sem subscrição. ordering indica se o estabelecimento aceita pedidos. Itens inativos ficam de fora. Itens esgotados aparecem com soldOut. Restaurante suspenso ou arquivado devolve 404.",
         params: menuSlugParamsSchema,
       },
     },

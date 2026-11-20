@@ -1,6 +1,6 @@
 import { restaurantClosed } from "../../lib/availability.js";
 import { assertSubscriptionOpen } from "../../lib/subscription.js";
-import { categoryIsOpen } from "../../lib/schedule.js";
+import { categoryIsOpen, dayKeyInZone, salesRangeStart, type SalesRange } from "../../lib/schedule.js";
 import { OrdersRepository, PreparedOrderItem } from "./orders.repository.js";
 import { CreateOrderInput } from "./orders.schema.js";
 import { prisma } from "../../lib/prisma.js";
@@ -278,6 +278,54 @@ export class OrdersService {
     return this.ordersRepository.findOrdersByRestaurant(restaurantId, status);
   }
 
+  async salesSummary(restaurantId: string, range: SalesRange) {
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { timezone: true },
+    });
+    const zone = restaurant?.timezone || "Europe/Lisbon";
+    const from = salesRangeStart(range, zone);
+    const orders = await this.ordersRepository.findOrdersSince(restaurantId, from);
+    const byStatus = { PENDING: 0, PREPARING: 0, READY: 0, DELIVERED: 0 };
+    const days = new Map<string, { orders: number; sales: number }>();
+    const dishes = new Map<string, { name: string; quantity: number; revenue: number }>();
+    let sales = 0;
+    for (const order of orders) {
+      byStatus[order.status] += 1;
+      const total = Number(order.totalAmount);
+      sales += total;
+      const key = dayKeyInZone(order.createdAt, zone);
+      const day = days.get(key) ?? { orders: 0, sales: 0 };
+      day.orders += 1;
+      day.sales += total;
+      days.set(key, day);
+      for (const item of order.items) {
+        const current = dishes.get(item.name) ?? { name: item.name, quantity: 0, revenue: 0 };
+        current.quantity += item.quantity;
+        current.revenue += item.quantity * Number(item.unitPrice);
+        dishes.set(item.name, current);
+      }
+    }
+    const amount = (value: number) => value.toFixed(2);
+    return {
+      range,
+      from: from.toISOString(),
+      orders: orders.length,
+      sales: amount(sales),
+      averageTicket: amount(orders.length ? sales / orders.length : 0),
+      inProgress: byStatus.PENDING + byStatus.PREPARING + byStatus.READY,
+      delivered: byStatus.DELIVERED,
+      byStatus,
+      days: [...days.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([date, row]) => ({ date, orders: row.orders, sales: amount(row.sales) })),
+      topDishes: [...dishes.values()]
+        .sort((left, right) => right.quantity - left.quantity || right.revenue - left.revenue)
+        .slice(0, 5)
+        .map((dish) => ({ name: dish.name, quantity: dish.quantity, revenue: amount(dish.revenue) })),
+    };
+  }
+
   async updateStatus(
     orderId: string,
     nextStatus: OrderStatus,
@@ -301,6 +349,7 @@ export class OrdersService {
 
     socketManager.notifyStatusUpdate(restaurantId, {
       orderId: updatedOrder.id,
+      publicToken: updatedOrder.publicToken,
       status: updatedOrder.status,
       updatedAt: updatedOrder.updatedAt,
     });

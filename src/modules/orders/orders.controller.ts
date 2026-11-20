@@ -7,6 +7,7 @@ import {
   updateOrderStatusSchema,
   listOrdersParamsSchema,
   listOrdersQuerySchema,
+  salesQuerySchema,
   updateOrderStatusParamsSchema,
 } from "./orders.schema.js";
 import { OrdersRepository } from "./orders.repository.js";
@@ -90,6 +91,15 @@ export class OrdersController {
       }
       throw error;
     }
+  }
+
+  async sales(request: FastifyRequest, reply: FastifyReply) {
+    const { restaurantId } = listOrdersParamsSchema.parse(request.params);
+    const { range } = salesQuerySchema.parse(request.query);
+    if (request.user.restaurantId !== restaurantId) {
+      return reply.status(403).send({ error: "Acesso negado às vendas deste restaurante." });
+    }
+    return reply.send(await service.salesSummary(restaurantId, range));
   }
 
   async updateStatus(request: FastifyRequest, reply: FastifyReply) {

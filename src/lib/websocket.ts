@@ -71,6 +71,7 @@ class OrderSocketManager {
 
   notifyStatusUpdate(restaurantId: string, orderData: unknown) {
     this.broadcast(this.connections, restaurantId, "ORDER_STATUS_UPDATED", orderData);
+    this.broadcast(this.publicMenus, restaurantId, "ORDER_STATUS_UPDATED", orderData);
   }
 
   notifyMenuUpdated(restaurantId: string) {

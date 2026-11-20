@@ -318,7 +318,7 @@ test("ementa pública fechada sem subscrição ativa", async () => {
 
     const closedMenu = await json(`/api/public/restaurants/${slug}/menu`);
     assert.equal(closedMenu.status, 403);
-    assert.equal(closedMenu.body?.error, "Esta casa ainda não está aberta ao público.");
+    assert.equal(closedMenu.body?.error, "Este estabelecimento ainda não está aberto ao público.");
 
     const closedOrder = await json("/api/public/orders", {
       method: "POST",

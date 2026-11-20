@@ -203,7 +203,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
         tags: ["Platform"],
         summary: "Atualizar as definições globais",
         description:
-          "Requer JWT de SUPER_ADMIN. Grava fuso horário, moeda e línguas suportadas. A ação fica no audit log.",
+          "Requer JWT de SUPER_ADMIN. Grava fuso horário, moeda, línguas suportadas e o preço mensal do plano. A ação fica no audit log.",
         security: [{ bearerAuth: [] }],
         body: settingsSchema,
       },

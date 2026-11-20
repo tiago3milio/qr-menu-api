@@ -389,7 +389,7 @@ export default fp(async (fastify) => {
             operation.responses["404"] ??= errorResponse("Recurso inexistente ou restaurante suspenso.");
           }
           if (path.startsWith("/api/public")) {
-            operation.responses["403"] ??= errorResponse("A casa ainda não está aberta ao público.");
+            operation.responses["403"] ??= errorResponse("Este estabelecimento ainda não está aberto ao público.");
           }
           if (path.includes("/status") || path.endsWith("/restaurants")) {
             operation.responses["409"] ??= errorResponse(
@@ -407,7 +407,7 @@ export default fp(async (fastify) => {
             operation.responses["400"] = errorResponse("Dados inválidos ou código expirado, inválido ou já usado.");
           }
           if (path.startsWith("/api/billing") && path !== "/api/billing/webhook" && method === "post") {
-            operation.responses["503"] ??= errorResponse("STRIPE_SECRET_KEY ou STRIPE_PRICE_ID em falta.");
+            operation.responses["503"] ??= errorResponse("STRIPE_SECRET_KEY em falta.");
           }
           if (path === "/api/billing/webhook") {
             operation.responses["400"] = errorResponse("Assinatura do webhook inválida.");

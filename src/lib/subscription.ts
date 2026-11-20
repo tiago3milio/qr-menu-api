@@ -26,7 +26,7 @@ export function pastDueStamp(
 }
 
 /**
- * A casa recebe pedidos com subscrição ativa.
+ * O estabelecimento recebe pedidos com subscrição ativa.
  * PAST_DUE fica aberta durante a tolerância e passa a CANCELED quando ela acaba.
  * O menu público continua visível quando o resultado é false.
  */
