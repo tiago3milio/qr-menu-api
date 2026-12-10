@@ -64,58 +64,91 @@ async function deliver(message: { to: string; subject: string; text: string; htm
 }
 
 export async function sendPasswordResetEmail(input: { to: string; name: string; code: string }) {
-  const code = escapeHtml(input.code);
+  const page = `${appUrl()}/login/repor`;
   await deliver({
     to: input.to,
-    subject: "Código para repor a password — QR Menu",
+    subject: "Código para a tua palavra-passe",
     text: [
       `Olá ${input.name},`,
       "",
-      "Recebemos um pedido para repor a password da sua conta.",
-      `O código é ${input.code}.`,
-      "Expira em 10 minutos e só pode ser usado uma vez.",
+      "Usa este código para escolheres uma palavra-passe nova.",
       "",
-      `Introduza o código em ${appUrl()}/login/repor.`,
+      input.code,
       "",
-      "Se não fez este pedido, ignore este email.",
+      "Vale 10 minutos e só pode ser usado uma vez.",
+      "",
+      page,
+      "",
+      "Se não pediste este código, ignora o email.",
     ].join("\n"),
-    html: `<p>Olá ${escapeHtml(input.name)},</p><p>Recebemos um pedido para repor a password da sua conta. O código expira em 10 minutos e só pode ser usado uma vez.</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>Introduza o código em ${escapeHtml(appUrl())}/login/repor.</p><p>Se não fez este pedido, ignore este email.</p>`,
+    html: [
+      paragraph(`Olá ${escapeHtml(input.name)},`),
+      paragraph("Usa este código para escolheres uma palavra-passe nova."),
+      codeBlock(input.code),
+      paragraph("Vale 10 minutos e só pode ser usado uma vez."),
+      paragraph(`<a href="${escapeHtml(page)}">Escolher a palavra-passe</a>`),
+      paragraph("Se não pediste este código, ignora o email."),
+    ].join(""),
   });
 }
 
 export async function sendInviteEmail(input: { to: string; name: string; restaurant: string; role: string; code: string }) {
-  const code = escapeHtml(input.code);
+  const page = `${appUrl()}/login/repor?email=${encodeURIComponent(input.to)}`;
+  const place = input.role === "cozinha" ? "para a cozinha" : "para tratar do estabelecimento";
   await deliver({
     to: input.to,
-    subject: `Convite para ${input.restaurant} — QR Menu`,
+    subject: oneLine(`Convite de ${input.restaurant}`),
     text: [
       `Olá ${input.name},`,
       "",
-      `Foi criada uma conta de ${input.role} em ${input.restaurant}.`,
-      "Ainda não há palavra-passe. Este código serve para a criares.",
-      `O código é ${input.code}.`,
-      "Expira em 24 horas e só pode ser usado uma vez.",
+      `${input.restaurant} convidou-te ${place}.`,
       "",
-      `Introduz o código em ${appUrl()}/login/repor?email=${encodeURIComponent(input.to)}.`,
+      "Cria a palavra-passe com este código. Vale 24 horas e só pode ser usado uma vez.",
+      "",
+      input.code,
+      "",
+      page,
     ].join("\n"),
-    html: `<p>Olá ${escapeHtml(input.name)},</p><p>Foi criada uma conta de ${escapeHtml(input.role)} em ${escapeHtml(input.restaurant)}. Ainda não há palavra-passe. Usa o código para a criares. Expira em 24 horas e só pode ser usado uma vez.</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p><a href="${escapeHtml(`${appUrl()}/login/repor?email=${encodeURIComponent(input.to)}`)}">Criar a palavra-passe</a></p>`,
+    html: [
+      paragraph(`Olá ${escapeHtml(input.name)},`),
+      paragraph(`${escapeHtml(input.restaurant)} convidou-te ${place}.`),
+      paragraph("Cria a palavra-passe com este código. Vale 24 horas e só pode ser usado uma vez."),
+      codeBlock(input.code),
+      paragraph(`<a href="${escapeHtml(page)}">Criar a palavra-passe</a>`),
+    ].join(""),
   });
 }
 
 export async function sendRestaurantLinkedEmail(input: { to: string; name: string; restaurant: string }) {
+  const page = `${appUrl()}/login`;
   await deliver({
     to: input.to,
-    subject: `Restaurante associado — ${input.restaurant}`,
+    subject: oneLine(`Já podes entrar em ${input.restaurant}`),
     text: [
       `Olá ${input.name},`,
       "",
-      `A conta ficou associada ao restaurante ${input.restaurant}.`,
-      "Entre com a password que já usa.",
+      `Já podes tratar de ${input.restaurant}. Entra com a palavra-passe que já usas.`,
       "",
-      appUrl(),
+      page,
     ].join("\n"),
-    html: `<p>Olá ${escapeHtml(input.name)},</p><p>A conta ficou associada ao restaurante ${escapeHtml(input.restaurant)}. Entre com a password que já usa.</p>`,
+    html: [
+      paragraph(`Olá ${escapeHtml(input.name)},`),
+      paragraph(`Já podes tratar de ${escapeHtml(input.restaurant)}. Entra com a palavra-passe que já usas.`),
+      paragraph(`<a href="${escapeHtml(page)}">Entrar</a>`),
+    ].join(""),
   });
+}
+
+function oneLine(value: string) {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+function paragraph(html: string) {
+  return `<p style="margin:0 0 16px;font-family:Georgia,serif;font-size:16px;line-height:1.5;color:#1c1917">${html}</p>`;
+}
+
+function codeBlock(code: string) {
+  return `<p style="margin:0 0 16px;font-family:ui-monospace,monospace;font-size:28px;font-weight:700;letter-spacing:0.3em;color:#1c1917">${escapeHtml(code)}</p>`;
 }
 
 function escapeHtml(value: string) {
