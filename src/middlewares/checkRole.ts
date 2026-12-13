@@ -31,10 +31,15 @@ export function authorize(allowedRoles: string[]) {
 
     const record = await prisma.user.findUnique({
       where: { id: request.user.sub },
-      select: { active: true, role: true, restaurantId: true },
+      select: { active: true, role: true, restaurantId: true, tokenVersion: true },
     });
 
     if (!record?.active) {
+      return reply.status(401).send({ error: "Sessão revogada." });
+    }
+
+    const tokenVersion = typeof request.user.tokenVersion === "number" ? request.user.tokenVersion : 0;
+    if (tokenVersion !== record.tokenVersion) {
       return reply.status(401).send({ error: "Sessão revogada." });
     }
 
@@ -43,6 +48,7 @@ export function authorize(allowedRoles: string[]) {
       sub: request.user.sub,
       role: record.role,
       restaurantId: record.restaurantId,
+      tokenVersion: record.tokenVersion,
       ...(impersonatedBy ? { impersonatedBy } : {}),
     };
 

@@ -82,12 +82,14 @@ model User {
   passwordHash String   @map("password_hash")
   role         UserRole @default(ADMIN)
   active       Boolean  @default(true)
+  tokenVersion Int      @default(0) @map("token_version")
   createdAt    DateTime @default(now()) @map("created_at")
 
   restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   passwordResets PasswordResetToken[]
   auditLogs      AuditLog[]
 
+  @@index([restaurantId])
   @@map("users")
 }
 
@@ -189,6 +191,7 @@ model MenuItem {
   cartLines     TableCartLine[]
 
   @@unique([restaurantId, categoryId, name])
+  @@index([restaurantId, active])
   @@map("menu_items")
 }
 
@@ -208,6 +211,8 @@ model Order {
   items      OrderItem[]
   review     OrderReview?
 
+  @@index([restaurantId, createdAt])
+  @@index([restaurantId, status])
   @@map("orders")
 }
 
@@ -236,6 +241,8 @@ model OrderItem {
   order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem MenuItem @relation(fields: [menuItemId], references: [id])
 
+  @@index([orderId])
+  @@index([menuItemId])
   @@map("order_items")
 }
 

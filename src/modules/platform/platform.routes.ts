@@ -229,11 +229,12 @@ export async function platformRoutes(fastify: FastifyInstance) {
     },
     async (request, reply) => {
       const { userId } = impersonateSchema.parse(request.body);
-      const { account, expiresIn } = await beginImpersonation(request.user.sub, userId);
+      const { account, tokenVersion, expiresIn } = await beginImpersonation(request.user.sub, userId);
       const token = await reply.jwtSign(
         {
           role: account.role,
           restaurantId: account.restaurantId,
+          tokenVersion,
           impersonatedBy: request.user.sub,
         },
         { sub: account.id, expiresIn: "15m" },

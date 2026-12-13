@@ -98,6 +98,7 @@ export class AuthService {
       email: user.email,
       role: user.role,
       restaurantId: user.restaurantId,
+      tokenVersion: user.tokenVersion,
     };
   }
 
@@ -168,7 +169,7 @@ export class AuthService {
       throw new Error('CURRENT_PASSWORD_INVALID');
     }
     const passwordHash = await bcrypt.hash(data.newPassword, 10);
-    await this.authRepository.updatePassword(userId, passwordHash);
+    return this.authRepository.updatePassword(userId, passwordHash);
   }
 
   private async findActiveReset(email: string, code: string) {

@@ -33,6 +33,7 @@ export class RestaurantsController {
           {
             role: "ADMIN",
             restaurantId: restaurant.id,
+            tokenVersion: user.tokenVersion ?? 0,
           },
           {
             sub: user.sub,

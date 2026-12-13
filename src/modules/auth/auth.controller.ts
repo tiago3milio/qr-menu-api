@@ -24,13 +24,15 @@ export class AuthController {
   async login(request: FastifyRequest, reply: FastifyReply) {
     try {
       const body = loginSchema.parse(request.body);
-      const user = await service.validateCredentials(body);
+      const authenticated = await service.validateCredentials(body);
+      const { tokenVersion, ...user } = authenticated;
 
       // Gerar o JWT Token assinando os dados do utilizador
       const token = await reply.jwtSign(
         {
           role: user.role,
           restaurantId: user.restaurantId ?? null,
+          tokenVersion,
         },
         {
           sub: user.id,
@@ -152,8 +154,20 @@ export class AuthController {
   async changePassword(request: FastifyRequest, reply: FastifyReply) {
     try {
       const body = changePasswordSchema.parse(request.body);
-      await service.changePassword(request.user.sub, body);
-      return reply.send({ message: 'Palavra-passe atualizada com sucesso.' });
+      const updated = await service.changePassword(request.user.sub, body);
+      const token = await reply.jwtSign(
+        {
+          role: updated.role,
+          restaurantId: updated.restaurantId ?? null,
+          tokenVersion: updated.tokenVersion,
+          ...(request.user.impersonatedBy ? { impersonatedBy: request.user.impersonatedBy } : {}),
+        },
+        {
+          sub: updated.id,
+          expiresIn: request.user.impersonatedBy ? '15m' : '7d',
+        }
+      );
+      return reply.send({ message: 'Palavra-passe atualizada com sucesso.', token });
     } catch (error: any) {
       if (error.message === 'CURRENT_PASSWORD_INVALID') {
         return reply.status(400).send({ error: 'A palavra-passe atual está incorreta.' });

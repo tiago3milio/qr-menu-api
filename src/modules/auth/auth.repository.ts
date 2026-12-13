@@ -72,9 +72,18 @@ export class AuthRepository {
   }
 
   async updatePassword(id: string, passwordHash: string) {
-    await prisma.user.update({
+    return prisma.user.update({
       where: { id },
-      data: { passwordHash },
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 },
+      },
+      select: {
+        id: true,
+        role: true,
+        restaurantId: true,
+        tokenVersion: true,
+      },
     });
   }
 
@@ -177,7 +186,10 @@ export class AuthRepository {
 
       await tx.user.update({
         where: { id: userId },
-        data: { passwordHash },
+        data: {
+          passwordHash,
+          tokenVersion: { increment: 1 },
+        },
       });
     });
   }

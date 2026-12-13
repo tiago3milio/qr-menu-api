@@ -187,7 +187,9 @@ export async function updateUser(actorId: string, userId: string, body: z.infer<
     data: {
       ...(body.name !== undefined ? { name: body.name.trim() } : {}),
       ...(email ? { email } : {}),
-      ...(body.password ? { passwordHash: await bcrypt.hash(body.password, 10) } : {}),
+      ...(body.password
+        ? { passwordHash: await bcrypt.hash(body.password, 10), tokenVersion: { increment: 1 } }
+        : {}),
       ...(body.role !== undefined ? { role: body.role } : {}),
       ...(body.active !== undefined ? { active: body.active } : {}),
       restaurantId,
@@ -331,7 +333,7 @@ export async function updateSettings(actorId: string, body: z.infer<typeof setti
 export async function beginImpersonation(actorId: string, userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, email: true, role: true, restaurantId: true, active: true },
+    select: { id: true, name: true, email: true, role: true, restaurantId: true, active: true, tokenVersion: true },
   });
   if (!user) throw new Error("USER_NOT_FOUND");
   if (!user.active) throw new Error("USER_INACTIVE");
@@ -353,6 +355,7 @@ export async function beginImpersonation(actorId: string, userId: string) {
       role: user.role,
       restaurantId: user.restaurantId,
     },
+    tokenVersion: user.tokenVersion,
     expiresIn: IMPERSONATION_SECONDS,
   };
 }
