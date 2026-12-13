@@ -149,7 +149,12 @@ export default fp(async (fastify) => {
           "Cardápio digital multi-restaurante. Escritas do estabelecimento usam o restaurante do JWT. O registo público cria um ADMIN. No botão Authorize use o JWT sem a palavra Bearer. A cozinha liga o WebSocket com o subprotocolo bearer.<token>, não com query string. A imagem do QR é desenhada no frontend a partir do slug ou do qrToken da mesa.",
         version: "1.0.0",
       },
-      servers: [{ url: "http://localhost:3333", description: "Ambiente local" }],
+      servers: [
+        {
+          url: (process.env.PUBLIC_API_URL?.trim() || "http://localhost:3333").replace(/\/$/, ""),
+          description: process.env.PUBLIC_API_URL?.trim() ? "Servidor configurado" : "Ambiente local",
+        },
+      ],
       tags: [
         { name: "Health", description: "Estado do serviço" },
         { name: "Auth", description: "Registo, sessão, convites e reposição de password" },

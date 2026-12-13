@@ -25,8 +25,10 @@ process.on("SIGINT", () => {
 try {
   const port = Number(process.env.PORT) || 3333;
   await fastify.listen({ port, host: "0.0.0.0" });
-  console.log(`Servidor a correr em http://localhost:${port}`);
-  if (process.env.NODE_ENV !== "production") {
+  if (process.env.NODE_ENV === "production") {
+    console.log(`Servidor a correr na porta ${port}`);
+  } else {
+    console.log(`Servidor a correr em http://localhost:${port}`);
     console.log(`Documentação em http://localhost:${port}/docs`);
   }
 } catch (err) {
