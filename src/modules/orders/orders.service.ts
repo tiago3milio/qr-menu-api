@@ -275,7 +275,12 @@ export class OrdersService {
   }
 
   async listRestaurantOrders(restaurantId: string, status?: OrderStatus) {
-    return this.ordersRepository.findOrdersByRestaurant(restaurantId, status);
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { timezone: true },
+    });
+    const since = salesRangeStart("today", restaurant?.timezone || "Europe/Lisbon");
+    return this.ordersRepository.findOrdersByRestaurant(restaurantId, since, status);
   }
 
   async salesSummary(restaurantId: string, range: SalesRange) {
@@ -347,7 +352,7 @@ export class OrdersService {
       throw new Error("ORDER_NOT_FOUND");
     }
 
-    socketManager.notifyStatusUpdate(restaurantId, {
+    socketManager.notifyStatusUpdate(restaurantId, updatedOrder.tableId, {
       orderId: updatedOrder.id,
       publicToken: updatedOrder.publicToken,
       status: updatedOrder.status,

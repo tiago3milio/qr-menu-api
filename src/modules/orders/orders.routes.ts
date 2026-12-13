@@ -261,7 +261,8 @@ export async function orderRoutes(fastify: FastifyInstance) {
             select: { id: true },
           })
         : null;
-      const tableId = restaurant.sharedCartEnabled ? (table?.id ?? null) : null;
+      const resolvedTableId = table?.id ?? null;
+      const cartTableId = restaurant.sharedCartEnabled ? resolvedTableId : null;
 
       socket.on("message", (raw: unknown) => {
         if (!allowCartMessage(socket)) {
@@ -272,12 +273,12 @@ export async function orderRoutes(fastify: FastifyInstance) {
           });
           return;
         }
-        void handleCartMessage(socket, restaurantId, tableId, raw);
+        void handleCartMessage(socket, restaurantId, cartTableId, raw);
       });
-      socketManager.addGuest(restaurantId, tableId, socket);
-      socket.send(JSON.stringify({ event: "CONNECTED", data: { restaurantId, tableId } }));
-      if (tableId) {
-        const cart = await readCart(restaurantId, tableId);
+      socketManager.addGuest(restaurantId, resolvedTableId, socket);
+      socket.send(JSON.stringify({ event: "CONNECTED", data: { restaurantId, tableId: cartTableId } }));
+      if (cartTableId) {
+        const cart = await readCart(restaurantId, cartTableId);
         socket.send(JSON.stringify({ event: "CART_UPDATED", data: { ...cart, opId: null } }));
       }
     },

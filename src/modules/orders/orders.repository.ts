@@ -108,13 +108,11 @@ export class OrdersRepository {
     });
   }
 
-  async findOrdersByRestaurant(restaurantId: string, status?: OrderStatus) {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
+  async findOrdersByRestaurant(restaurantId: string, since: Date, status?: OrderStatus) {
     return prisma.order.findMany({
       where: {
         restaurantId,
-        createdAt: { gte: start },
+        createdAt: { gte: since },
         ...(status ? { status } : {}),
       },
       orderBy: { createdAt: "desc" },

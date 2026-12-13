@@ -2,10 +2,14 @@ import { WebSocket } from "ws";
 
 type RoomMap = Map<string, Set<WebSocket>>;
 
+const HEARTBEAT_MS = 30_000;
+
 class OrderSocketManager {
   private connections = new Map<string, Set<WebSocket>>();
   private publicMenus = new Map<string, Set<WebSocket>>();
   private tableRooms = new Map<string, Set<WebSocket>>();
+  private alive = new WeakSet<WebSocket>();
+  private heartbeatTimer: NodeJS.Timeout | null = null;
 
   addConnection(restaurantId: string, socket: WebSocket) {
     this.track(this.connections, restaurantId, socket, () => {
@@ -25,9 +29,63 @@ class OrderSocketManager {
 
   private track(rooms: RoomMap, key: string, socket: WebSocket, cleanup: () => void) {
     if (!socket || typeof socket.on !== "function") return;
+    this.alive.add(socket);
     this.place(rooms, key, socket);
+    socket.on("pong", () => {
+      this.alive.add(socket);
+    });
     socket.on("close", cleanup);
     socket.on("error", cleanup);
+    this.ensureHeartbeat();
+  }
+
+  private ensureHeartbeat() {
+    if (this.heartbeatTimer) return;
+    this.heartbeatTimer = setInterval(() => {
+      const sockets = this.allSockets();
+      if (sockets.size === 0) {
+        this.stopHeartbeat();
+        return;
+      }
+      for (const socket of sockets) {
+        if (socket.readyState !== WebSocket.OPEN) continue;
+        if (!this.alive.has(socket)) {
+          try {
+            socket.terminate();
+          } catch {
+            // Socket já encerrado.
+          }
+          continue;
+        }
+        this.alive.delete(socket);
+        try {
+          socket.ping();
+        } catch {
+          try {
+            socket.terminate();
+          } catch {
+            // Ignora falha ao terminar socket morto.
+          }
+        }
+      }
+    }, HEARTBEAT_MS);
+    this.heartbeatTimer.unref?.();
+  }
+
+  private stopHeartbeat() {
+    if (!this.heartbeatTimer) return;
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+  }
+
+  private allSockets() {
+    const sockets = new Set<WebSocket>();
+    for (const rooms of [this.connections, this.publicMenus, this.tableRooms]) {
+      for (const room of rooms.values()) {
+        for (const socket of room) sockets.add(socket);
+      }
+    }
+    return sockets;
   }
 
   private place(rooms: RoomMap, key: string, socket: WebSocket) {
@@ -69,9 +127,19 @@ class OrderSocketManager {
     this.broadcast(this.connections, restaurantId, "NEW_ORDER", orderData);
   }
 
-  notifyStatusUpdate(restaurantId: string, orderData: unknown) {
+  notifyStatusUpdate(
+    restaurantId: string,
+    tableId: string | null,
+    orderData: { orderId: string; publicToken: string; status: string; updatedAt: Date | string },
+  ) {
     this.broadcast(this.connections, restaurantId, "ORDER_STATUS_UPDATED", orderData);
-    this.broadcast(this.publicMenus, restaurantId, "ORDER_STATUS_UPDATED", orderData);
+    if (tableId) {
+      this.broadcast(this.tableRooms, `${restaurantId}:${tableId}`, "ORDER_STATUS_UPDATED", {
+        publicToken: orderData.publicToken,
+        status: orderData.status,
+        updatedAt: orderData.updatedAt,
+      });
+    }
   }
 
   notifyMenuUpdated(restaurantId: string) {
@@ -107,12 +175,8 @@ class OrderSocketManager {
   }
 
   closeAll() {
-    const sockets = new Set<WebSocket>();
-    for (const rooms of [this.connections, this.publicMenus, this.tableRooms]) {
-      for (const room of rooms.values()) {
-        for (const socket of room) sockets.add(socket);
-      }
-    }
+    this.stopHeartbeat();
+    const sockets = this.allSockets();
     for (const socket of sockets) {
       try {
         socket.close();
