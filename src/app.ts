@@ -10,6 +10,7 @@ import { validatorCompiler } from "fastify-type-provider-zod";
 import authPlugin from "./plugins/auth.js";
 import docsPlugin from "./plugins/docs.js";
 import { prisma } from "./lib/prisma.js";
+import { publicAppUrl } from "./lib/public-url.js";
 import { TenantAccessError } from "./lib/tenant.js";
 import { restaurantRoutes } from "./modules/restaurants/restaurant.routes.js";
 import { menuRoutes } from "./modules/menu/menu.routes.js";
@@ -56,6 +57,9 @@ export async function buildApp(options?: { logger?: boolean }): Promise<FastifyI
   const corsOrigin = process.env.CORS_ORIGIN?.trim();
   if (!corsOrigin) {
     throw new Error("CORS_ORIGIN é obrigatório para arrancar a API.");
+  }
+  if (process.env.NODE_ENV === "production") {
+    publicAppUrl();
   }
 
   const fastify = Fastify({

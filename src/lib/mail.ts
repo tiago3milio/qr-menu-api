@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { publicAppUrl } from "./public-url.js";
 
 type OutgoingMail = { to: string; subject: string; text: string };
 
@@ -34,7 +35,7 @@ export function assertMailConfigured() {
 }
 
 function appUrl() {
-  return process.env.PUBLIC_APP_URL?.trim() || "http://localhost:3000";
+  return publicAppUrl();
 }
 
 async function deliver(message: { to: string; subject: string; text: string; html: string }) {

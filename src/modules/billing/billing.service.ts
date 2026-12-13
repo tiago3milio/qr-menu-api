@@ -5,12 +5,13 @@ import { MONTHLY_PLAN, mrrForActiveCount, publicPlans } from "./plans.js";
 import { pastDueStamp } from "../../lib/subscription.js";
 import { billingFailure, stripeClient } from "./stripe.js";
 import { platformSettings } from "../../lib/platform-settings.js";
+import { publicAppUrl } from "../../lib/public-url.js";
 import type { SubscriptionStatus } from "../../generated/prisma/client.js";
 
 type AuthUser = { role: string; restaurantId: string | null; sub: string };
 
 function appUrl() {
-  return (process.env.PUBLIC_APP_URL?.trim() || "http://localhost:3000").replace(/\/$/, "");
+  return publicAppUrl();
 }
 
 function mapStatus(status: Stripe.Subscription.Status): SubscriptionStatus {
