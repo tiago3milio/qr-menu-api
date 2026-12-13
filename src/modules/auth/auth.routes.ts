@@ -3,6 +3,7 @@ import { AuthController } from "./auth.controller.js";
 import { authorize } from "../../middlewares/checkRole.js";
 import { eraseAccount, exportAccount } from "../../lib/privacy.js";
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   inviteUserSchema,
   loginSchema,
@@ -10,6 +11,7 @@ import {
   registerUserSchema,
   resetPasswordSchema,
   updateMemberSchema,
+  updateProfileSchema,
   verifyResetCodeSchema,
 } from "./auth.schema.js";
 
@@ -169,6 +171,51 @@ export async function authRoutes(fastify: FastifyInstance) {
       role: request.user.role,
       restaurantId: request.user.restaurantId,
     }),
+  );
+
+  fastify.get(
+    "/me",
+    {
+      onRequest: authorize(["ADMIN", "KITCHEN", "SUPER_ADMIN"]),
+      schema: {
+        tags: ["Auth"],
+        summary: "Ler o perfil do utilizador autenticado",
+        description: "Requer JWT. Devolve nome, email, papel e restaurantId da conta atual.",
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    controller.getProfile.bind(controller),
+  );
+
+  fastify.patch(
+    "/me",
+    {
+      onRequest: authorize(["ADMIN", "KITCHEN", "SUPER_ADMIN"]),
+      schema: {
+        tags: ["Auth"],
+        summary: "Atualizar o perfil do utilizador autenticado",
+        description: "Requer JWT. Atualiza o nome da conta autenticada.",
+        security: [{ bearerAuth: [] }],
+        body: updateProfileSchema,
+      },
+    },
+    controller.updateProfile.bind(controller),
+  );
+
+  fastify.patch(
+    "/me/password",
+    {
+      config: authLimit,
+      onRequest: authorize(["ADMIN", "KITCHEN", "SUPER_ADMIN"]),
+      schema: {
+        tags: ["Auth"],
+        summary: "Alterar a palavra-passe do utilizador autenticado",
+        description: "Requer JWT. Valida a palavra-passe atual e guarda a nova palavra-passe.",
+        security: [{ bearerAuth: [] }],
+        body: changePasswordSchema,
+      },
+    },
+    controller.changePassword.bind(controller),
   );
 
   fastify.get(

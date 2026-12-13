@@ -1,5 +1,5 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { forgotPasswordSchema, inviteUserSchema, loginSchema, memberParamsSchema, registerUserSchema, resetPasswordSchema, updateMemberSchema, verifyResetCodeSchema } from './auth.schema.js';
+import { changePasswordSchema, forgotPasswordSchema, inviteUserSchema, loginSchema, memberParamsSchema, registerUserSchema, resetPasswordSchema, updateMemberSchema, updateProfileSchema, verifyResetCodeSchema } from './auth.schema.js';
 import { restaurantIdForWrite } from '../../lib/tenant.js';
 import { AuthRepository } from './auth.repository.js';
 import { AuthService } from './auth.service.js';
@@ -119,6 +119,47 @@ export class AuthController {
     } catch (error: any) {
       if (error.message === 'RESET_CODE_INVALID') {
         return reply.status(400).send({ error: 'O código é inválido, expirou ou já foi usado.' });
+      }
+      throw error;
+    }
+  }
+
+  async getProfile(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const profile = await service.getProfile(request.user.sub);
+      return reply.send(profile);
+    } catch (error: any) {
+      if (error.message === 'USER_NOT_FOUND') {
+        return reply.status(404).send({ error: 'Conta não encontrada.' });
+      }
+      throw error;
+    }
+  }
+
+  async updateProfile(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const body = updateProfileSchema.parse(request.body);
+      const profile = await service.updateProfile(request.user.sub, body);
+      return reply.send(profile);
+    } catch (error: any) {
+      if (error.message === 'USER_NOT_FOUND') {
+        return reply.status(404).send({ error: 'Conta não encontrada.' });
+      }
+      throw error;
+    }
+  }
+
+  async changePassword(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const body = changePasswordSchema.parse(request.body);
+      await service.changePassword(request.user.sub, body);
+      return reply.send({ message: 'Palavra-passe atualizada com sucesso.' });
+    } catch (error: any) {
+      if (error.message === 'CURRENT_PASSWORD_INVALID') {
+        return reply.status(400).send({ error: 'A palavra-passe atual está incorreta.' });
+      }
+      if (error.message === 'USER_NOT_FOUND') {
+        return reply.status(404).send({ error: 'Conta não encontrada.' });
       }
       throw error;
     }

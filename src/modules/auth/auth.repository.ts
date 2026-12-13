@@ -46,6 +46,38 @@ export class AuthRepository {
     });
   }
 
+  async findWithPasswordById(id: string) {
+    return prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        active: true,
+        passwordHash: true,
+      },
+    });
+  }
+
+  async updateName(id: string, name: string) {
+    return prisma.user.update({
+      where: { id },
+      data: { name },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        restaurantId: true,
+      },
+    });
+  }
+
+  async updatePassword(id: string, passwordHash: string) {
+    await prisma.user.update({
+      where: { id },
+      data: { passwordHash },
+    });
+  }
+
   async findRestaurantName(id: string) {
     const restaurant = await prisma.restaurant.findUnique({
       where: { id },

@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { AuthRepository } from './auth.repository.js';
-import { ForgotPasswordInput, InviteUserInput, LoginInput, RegisterUserInput, ResetPasswordInput, VerifyResetCodeInput } from './auth.schema.js';
+import { ChangePasswordInput, ForgotPasswordInput, InviteUserInput, LoginInput, RegisterUserInput, ResetPasswordInput, UpdateProfileInput, VerifyResetCodeInput } from './auth.schema.js';
 import { sendInviteEmail, sendPasswordResetEmail, assertMailConfigured } from '../../lib/mail.js';
 import { newResetCode, resetCodeExpiry, resetCodeHash } from '../../lib/reset-code.js';
 
@@ -134,6 +134,41 @@ export class AuthService {
     const record = await this.findActiveReset(data.email, data.code);
     const passwordHash = await bcrypt.hash(data.password, 10);
     await this.authRepository.consumeResetToken(record.id, record.user.id, passwordHash);
+  }
+
+  async getProfile(userId: string) {
+    const user = await this.authRepository.findById(userId);
+    if (!user || !user.active) {
+      throw new Error('USER_NOT_FOUND');
+    }
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      restaurantId: user.restaurantId,
+    };
+  }
+
+  async updateProfile(userId: string, data: UpdateProfileInput) {
+    const user = await this.authRepository.findById(userId);
+    if (!user || !user.active) {
+      throw new Error('USER_NOT_FOUND');
+    }
+    return this.authRepository.updateName(userId, data.name.trim());
+  }
+
+  async changePassword(userId: string, data: ChangePasswordInput) {
+    const user = await this.authRepository.findWithPasswordById(userId);
+    if (!user || !user.active) {
+      throw new Error('USER_NOT_FOUND');
+    }
+    const matches = await bcrypt.compare(data.currentPassword, user.passwordHash);
+    if (!matches) {
+      throw new Error('CURRENT_PASSWORD_INVALID');
+    }
+    const passwordHash = await bcrypt.hash(data.newPassword, 10);
+    await this.authRepository.updatePassword(userId, passwordHash);
   }
 
   private async findActiveReset(email: string, code: string) {
